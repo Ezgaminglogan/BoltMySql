@@ -1,14 +1,10 @@
-<p align="center">
-  <img src="https://raw.githubusercontent.com/Ezgaminglogan/BoltMySql/main/docs/assets/banner.jpg" alt="BoltMySql — Fast, Zero-Ceremony, Anti-SQL-Injection MySQL & MariaDB Micro-ORM for .NET" width="100%" />
-</p>
+![BoltMySql — Fast, Zero-Ceremony, Anti-SQL-Injection MySQL & MariaDB Micro-ORM for .NET](https://raw.githubusercontent.com/Ezgaminglogan/BoltMySql/main/docs/assets/banner.jpg)
 
-<p align="center">
-  <a href="https://github.com/Ezgaminglogan/BoltMySql/actions/workflows/ci.yml"><img src="https://github.com/Ezgaminglogan/BoltMySql/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <a href="https://www.nuget.org/packages/BoltMySql"><img src="https://img.shields.io/nuget/v/BoltMySql.svg" alt="NuGet" /></a>
-  <img src="https://img.shields.io/badge/.NET-netstandard2.0%20%7C%20net8.0+-512BD4" alt=".NET Targets" />
-  <img src="https://img.shields.io/badge/Driver-MySqlConnector-00758F" alt="MySqlConnector" />
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-green.svg" alt="MIT License" /></a>
-</p>
+[![CI](https://github.com/Ezgaminglogan/BoltMySql/actions/workflows/ci.yml/badge.svg)](https://github.com/Ezgaminglogan/BoltMySql/actions/workflows/ci.yml)
+[![NuGet](https://img.shields.io/nuget/v/BoltMySql.svg)](https://www.nuget.org/packages/BoltMySql)
+![.NET Targets](https://img.shields.io/badge/.NET-netstandard2.0%20%7C%20net8.0+-512BD4)
+![MySqlConnector](https://img.shields.io/badge/Driver-MySqlConnector-00758F)
+[![MIT License](https://img.shields.io/badge/License-MIT-green.svg)](https://github.com/Ezgaminglogan/BoltMySql/blob/main/LICENSE)
 
 # BoltMySql
 
@@ -182,18 +178,18 @@ dotnet test BoltMySql.slnx
 
 | Guide | What you'll learn |
 |---|---|
-| [Getting Started](docs/getting-started.md) | Setup, connection strings, WinForms (.NET Framework) & Blazor/ASP.NET Core DI, `BoltOptions` |
-| [Querying, CRUD, Patch & Transactions](docs/querying-and-crud.md) | Every `IBoltSession` method, fluent `From<T>()`, supported `Where` lambdas, and safe raw SQL |
-| [Schema, Attributes & Type Mapping](docs/schema-and-types.md) | All attributes, CLR-to-MySQL types, and additive-only `EnsureTableAsync<T>()` |
-| [Troubleshooting & FAQ](docs/troubleshooting.md) | Common errors (`NotSupportedException`, `[Key]`, transactions) and live DB testing |
+| [Getting Started](https://github.com/Ezgaminglogan/BoltMySql/blob/main/docs/getting-started.md) | Setup, connection strings, WinForms (.NET Framework) & Blazor/ASP.NET Core DI, `BoltOptions` |
+| [Querying, CRUD, Patch & Transactions](https://github.com/Ezgaminglogan/BoltMySql/blob/main/docs/querying-and-crud.md) | Every `IBoltSession` method, fluent `From<T>()`, supported `Where` lambdas, and safe raw SQL |
+| [Schema, Attributes & Type Mapping](https://github.com/Ezgaminglogan/BoltMySql/blob/main/docs/schema-and-types.md) | All attributes, CLR-to-MySQL types, and additive-only `EnsureTableAsync<T>()` |
+| [Troubleshooting & FAQ](https://github.com/Ezgaminglogan/BoltMySql/blob/main/docs/troubleshooting.md) | Common errors (`NotSupportedException`, `[Key]`, transactions) and live DB testing |
 
 Project specs & policies:
-- [BLUEPRINT.md](BLUEPRINT.md) — Complete architecture specification & 3-phase roadmap (Phase 1 MVP complete; Phase 2 Roslyn Source Generator; Phase 3 NuGet packaging)
-- [AGENTS.md](AGENTS.md) — Architecture & security invariants
-- [SECURITY.md](SECURITY.md) — Security guarantees & vulnerability reporting
-- [CONTRIBUTING.md](CONTRIBUTING.md) — Contribution guidelines
-- [CHANGELOG.md](CHANGELOG.md) — Release history
+- [BLUEPRINT.md](https://github.com/Ezgaminglogan/BoltMySql/blob/main/BLUEPRINT.md) — Complete architecture specification & 3-phase roadmap (Phase 1 MVP complete; Phase 2 Roslyn Source Generator; Phase 3 NuGet packaging)
+- [AGENTS.md](https://github.com/Ezgaminglogan/BoltMySql/blob/main/AGENTS.md) — Architecture & security invariants
+- [SECURITY.md](https://github.com/Ezgaminglogan/BoltMySql/blob/main/SECURITY.md) — Security guarantees & vulnerability reporting
+- [CONTRIBUTING.md](https://github.com/Ezgaminglogan/BoltMySql/blob/main/CONTRIBUTING.md) — Contribution guidelines
+- [CHANGELOG.md](https://github.com/Ezgaminglogan/BoltMySql/blob/main/CHANGELOG.md) — Release history
 
 ## License
 
-[MIT](LICENSE)
+[MIT](https://github.com/Ezgaminglogan/BoltMySql/blob/main/LICENSE)

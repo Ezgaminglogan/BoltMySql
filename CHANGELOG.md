@@ -2,6 +2,11 @@
 
 All notable changes to **BoltMySql** are documented in this file.
 
+## [0.1.1] - 2026-11-28
+
+### Fixed
+- Replaced raw HTML banner/badge tags and relative links in `README.md` with pure Markdown and absolute GitHub URLs so the package README, banner image, badges, and doc links render cleanly on NuGet.org.
+
 ## [0.1.0] - 2026-11-28
 
 ### Added — Phase 1 (MVP)
