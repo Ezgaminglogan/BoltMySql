@@ -141,7 +141,7 @@ BoltMySql/
 ├── tests/BoltMySql.Tests/
 │   ├── Unit/                      # Zero-DB unit, schema, SQL generation & SQL-injection tests
 │   └── Integration/               # Opt-in live MariaDB/MySQL tests (gated on BOLTMYSQL_TEST_DB)
-└── docs/assets/                   # Repository artwork
+└── docs/                          # Developer guides & repository artwork
 ```
 
 ---
@@ -165,6 +165,14 @@ dotnet test BoltMySql.slnx
 
 ## Documentation & Roadmap
 
+| Guide | What you'll learn |
+|---|---|
+| [Getting Started](docs/getting-started.md) | Setup, connection strings, WinForms (.NET Framework) & Blazor/ASP.NET Core DI, `BoltOptions` |
+| [Querying, CRUD, Patch & Transactions](docs/querying-and-crud.md) | Every `IBoltSession` method, fluent `From<T>()`, supported `Where` lambdas, and safe raw SQL |
+| [Schema, Attributes & Type Mapping](docs/schema-and-types.md) | All attributes, CLR-to-MySQL types, and additive-only `EnsureTableAsync<T>()` |
+| [Troubleshooting & FAQ](docs/troubleshooting.md) | Common errors (`NotSupportedException`, `[Key]`, transactions) and live DB testing |
+
+Project specs & policies:
 - [BLUEPRINT.md](BLUEPRINT.md) — Complete architecture specification & 3-phase roadmap (Phase 1 MVP complete; Phase 2 Roslyn Source Generator; Phase 3 NuGet packaging)
 - [AGENTS.md](AGENTS.md) — Architecture & security invariants
 - [SECURITY.md](SECURITY.md) — Security guarantees & vulnerability reporting
