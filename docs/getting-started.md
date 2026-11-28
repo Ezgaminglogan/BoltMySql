@@ -4,15 +4,21 @@ BoltMySql is a zero-ceremony MySQL & MariaDB micro-ORM targeting both `.NET Fram
 
 ---
 
-## 1. Add BoltMySql to Your Project
+## 1. Install BoltMySql
 
-Add a project reference to `src/BoltMySql/BoltMySql.csproj` (or pack it locally with `dotnet pack`):
+Install from NuGet:
 
-```xml
-<ItemGroup>
-  <ProjectReference Include="..\BoltMySql\src\BoltMySql\BoltMySql.csproj" />
-</ItemGroup>
+```bash
+dotnet add package BoltMySql
 ```
+
+Or via Visual Studio Package Manager Console (works on both `.NET Framework 4.6.2–4.8.1` and `.NET 6/8/9/10`):
+
+```powershell
+Install-Package BoltMySql
+```
+
+If working from source, you can also add a direct project reference to `src/BoltMySql/BoltMySql.csproj`.
 
 > `BoltMySql` brings in **only** `MySqlConnector` — no EF Core, no Pomelo, and no `ServerVersion.AutoDetect`.
 

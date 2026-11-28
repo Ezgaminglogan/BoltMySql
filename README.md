@@ -1,9 +1,10 @@
 <p align="center">
-  <img src="docs/assets/banner.jpg" alt="BoltMySql — Fast, Zero-Ceremony, Anti-SQL-Injection MySQL & MariaDB Micro-ORM for .NET" width="100%" />
+  <img src="https://raw.githubusercontent.com/Ezgaminglogan/BoltMySql/main/docs/assets/banner.jpg" alt="BoltMySql — Fast, Zero-Ceremony, Anti-SQL-Injection MySQL & MariaDB Micro-ORM for .NET" width="100%" />
 </p>
 
 <p align="center">
   <a href="https://github.com/Ezgaminglogan/BoltMySql/actions/workflows/ci.yml"><img src="https://github.com/Ezgaminglogan/BoltMySql/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="https://www.nuget.org/packages/BoltMySql"><img src="https://img.shields.io/nuget/v/BoltMySql.svg" alt="NuGet" /></a>
   <img src="https://img.shields.io/badge/.NET-netstandard2.0%20%7C%20net8.0+-512BD4" alt=".NET Targets" />
   <img src="https://img.shields.io/badge/Driver-MySqlConnector-00758F" alt="MySqlConnector" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-green.svg" alt="MIT License" /></a>
@@ -21,6 +22,20 @@ A fast, zero-ceremony, anti-SQL-injection MySQL & MariaDB micro-ORM for **all .N
 - **Fast** — stateless, zero change tracker, built directly on `MySqlConnector` with expression-compiled row mappers and getters (no reflection in hot loops).
 - **Additive-only auto-tables** — `EnsureTableAsync<T>()` creates missing tables, columns, and indexes without ever dropping data.
 - **MariaDB 10.4+ & MySQL 8.x safe** — `utf8mb4` by default, `LAST_INSERT_ID()`, and no aliased single-table `DELETE`.
+
+---
+
+## Installation
+
+```bash
+dotnet add package BoltMySql
+```
+
+Or via Package Manager Console (`.NET Framework 4.6.2–4.8.1` & `.NET 6/8/9/10`):
+
+```powershell
+Install-Package BoltMySql
+```
 
 ---
 

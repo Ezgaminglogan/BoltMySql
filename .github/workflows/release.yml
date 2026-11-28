@@ -1,0 +1,69 @@
+name: Release to NuGet
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+
+    services:
+      mariadb:
+        image: mariadb:10.11
+        env:
+          MARIADB_ROOT_PASSWORD: bolt_test_pw
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Extract Version from Tag
+        id: version
+        run: |
+          TAG="${GITHUB_REF_NAME#v}"
+          echo "value=${TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Build
+        run: dotnet build BoltMySql.slnx -c Release -p:Version=${{ steps.version.outputs.value }} -p:ContinuousIntegrationBuild=true
+
+      - name: Run Full Test Suite (Unit + Security + MariaDB)
+        env:
+          BOLTMYSQL_TEST_DB: "Server=127.0.0.1;Port=3306;User=root;Password=bolt_test_pw;"
+        run: dotnet test BoltMySql.slnx -c Release --no-build --verbosity normal
+
+      - name: Pack NuGet Package
+        run: dotnet pack src/BoltMySql/BoltMySql.csproj -c Release --no-build -p:Version=${{ steps.version.outputs.value }} -o ./artifacts/nupkg
+
+      - name: Push to NuGet.org
+        env:
+          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+        run: |
+          if [ -z "$NUGET_API_KEY" ]; then
+            echo "::error::NUGET_API_KEY secret is not configured in GitHub repository settings."
+            exit 1
+          fi
+          dotnet nuget push "./artifacts/nupkg/*.nupkg" --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" ./artifacts/nupkg/*.nupkg ./artifacts/nupkg/*.snupkg \
+            --title "BoltMySql ${GITHUB_REF_NAME}" \
+            --generate-notes

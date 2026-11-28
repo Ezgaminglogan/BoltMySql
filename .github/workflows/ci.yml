@@ -10,6 +10,19 @@ jobs:
   build-and-test:
     runs-on: ubuntu-latest
 
+    services:
+      mariadb:
+        image: mariadb:10.11
+        env:
+          MARIADB_ROOT_PASSWORD: bolt_test_pw
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+
     steps:
       - uses: actions/checkout@v4
 
@@ -21,5 +34,10 @@ jobs:
       - name: Restore & Build
         run: dotnet build BoltMySql.slnx -c Release
 
-      - name: Run Unit & Security Tests
+      - name: Run Unit, Security & Live MariaDB Integration Tests
+        env:
+          BOLTMYSQL_TEST_DB: "Server=127.0.0.1;Port=3306;User=root;Password=bolt_test_pw;"
         run: dotnet test BoltMySql.slnx -c Release --no-build --verbosity normal
+
+      - name: Verify NuGet Pack
+        run: dotnet pack src/BoltMySql/BoltMySql.csproj -c Release --no-build -o ./artifacts/nupkg
