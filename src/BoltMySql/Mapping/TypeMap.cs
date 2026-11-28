@@ -29,6 +29,38 @@ namespace BoltMySql.Mapping
             return false;
         }
 
+        /// <summary>
+        /// True for navigation properties: another entity (<c>Customer</c>) or a collection of them
+        /// (<c>List&lt;Order&gt;</c>, <c>ICollection&lt;Order&gt;</c>, <c>IEnumerable&lt;Order&gt;</c>, ...). These are never columns.
+        /// </summary>
+        public static bool IsNavigation(Type type, out Type target, out bool isCollection)
+        {
+            target = type;
+            isCollection = false;
+            if (type == typeof(string) || type == typeof(byte[]) || type.IsArray || !type.IsClass && !type.IsInterface)
+                return false;
+
+            if (type.IsGenericType && type.GetGenericArguments().Length == 1)
+            {
+                var def = type.GetGenericTypeDefinition();
+                var arg = type.GetGenericArguments()[0];
+                if ((def == typeof(System.Collections.Generic.List<>) ||
+                     def == typeof(System.Collections.Generic.ICollection<>) ||
+                     def == typeof(System.Collections.Generic.IList<>) ||
+                     def == typeof(System.Collections.Generic.IEnumerable<>) ||
+                     def == typeof(System.Collections.Generic.IReadOnlyList<>) ||
+                     def == typeof(System.Collections.Generic.IReadOnlyCollection<>)) &&
+                    arg.IsClass && arg != typeof(string))
+                {
+                    target = arg;
+                    isCollection = true;
+                    return true;
+                }
+            }
+
+            return type.IsClass && !type.IsGenericType;
+        }
+
         public static bool IsAutoIncrementSupported(Type type)
         {
             var u = UnwrapNullable(type);
@@ -78,7 +110,11 @@ namespace BoltMySql.Mapping
                 return "DATE";
 #endif
             if (underlyingType.IsEnum)
-                return "INT";
+            {
+                // shortcut: ulong enums above long.MaxValue don't fit signed BIGINT; add BIGINT UNSIGNED if anyone needs it
+                var e = Enum.GetUnderlyingType(underlyingType);
+                return e == typeof(long) || e == typeof(ulong) || e == typeof(uint) ? "BIGINT" : "INT";
+            }
             if (underlyingType == typeof(byte[]))
                 return "LONGBLOB";
 
@@ -104,7 +140,7 @@ namespace BoltMySql.Mapping
 
             var type = value.GetType();
             if (type.IsEnum)
-                return Convert.ToInt32(value);
+                return Convert.ChangeType(value, Enum.GetUnderlyingType(type), System.Globalization.CultureInfo.InvariantCulture);
 
             return value;
         }

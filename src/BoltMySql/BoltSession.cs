@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Data.Common;
 using System.Diagnostics;
 using System.Globalization;
 using System.Linq.Expressions;
@@ -12,7 +13,7 @@ using MySqlConnector;
 
 namespace BoltMySql
 {
-    internal sealed class BoltSession : IBoltSession
+    internal sealed class BoltSession : IBoltSession, ISqlRunner
     {
         private readonly MySqlConnection _connection;
         private readonly MySqlTransaction? _transaction;
@@ -59,12 +60,49 @@ namespace BoltMySql
                     await ExecuteNonQueryInternalAsync(stmt, Array.Empty<SqlParam>(), ct).ConfigureAwait(false);
                 }
             }
+
+            // 4. Add missing [ForeignKey] constraints (strictly additive, never cascades)
+            if (map.ForeignKeys.Count > 0)
+            {
+                foreach (var fk in map.ForeignKeys)
+                {
+                    var principal = EntityMap.For(fk.References!);
+                    var found = await QuerySingleStringColumnAsync(
+                        "SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = @p0",
+                        principal.TableName,
+                        ct).ConfigureAwait(false);
+                    if (found.Count == 0)
+                        throw new InvalidOperationException(
+                            $"Call EnsureTableAsync<{principal.EntityType.Name}>() before EnsureTableAsync<{typeof(T).Name}>(): " +
+                            $"'{typeof(T).Name}.{fk.PropertyName}' references table '{principal.TableName}', which does not exist yet.");
+                }
+
+                var existingConstraints = await QuerySingleStringColumnAsync(
+                    "SELECT CONSTRAINT_NAME FROM INFORMATION_SCHEMA.TABLE_CONSTRAINTS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = @p0 AND CONSTRAINT_TYPE = 'FOREIGN KEY'",
+                    map.TableName,
+                    ct).ConfigureAwait(false);
+
+                foreach (var stmt in SchemaBuilder.BuildAddMissingForeignKeysSql(map, existingConstraints))
+                {
+                    await ExecuteNonQueryInternalAsync(stmt, Array.Empty<SqlParam>(), ct).ConfigureAwait(false);
+                }
+            }
         }
 
-        public async Task<long> InsertAsync<T>(T entity, CancellationToken ct = default)
+        public Task<long> InsertAsync<T>(T entity, CancellationToken ct = default)
         {
             var fragment = SqlBuilder.BuildInsert(entity, out var hasAutoInc);
+            return ExecuteInsertAsync(entity, fragment, hasAutoInc, ct);
+        }
 
+        public Task<long> UpsertAsync<T>(T entity, CancellationToken ct = default)
+        {
+            var fragment = SqlBuilder.BuildUpsert(entity, out var hasAutoInc);
+            return ExecuteInsertAsync(entity, fragment, hasAutoInc, ct);
+        }
+
+        private async Task<long> ExecuteInsertAsync<T>(T entity, SqlFragment fragment, bool hasAutoInc, CancellationToken ct)
+        {
             if (hasAutoInc)
             {
                 var scalar = await ExecuteScalarInternalAsync(fragment.Sql, fragment.Parameters, ct).ConfigureAwait(false);
@@ -227,6 +265,21 @@ namespace BoltMySql
             var paramList = ExtractRawParameters(parameters);
             return await ExecuteNonQueryInternalAsync(sql, paramList, ct).ConfigureAwait(false);
         }
+
+        async Task<List<TRow>> ISqlRunner.QueryAsync<TRow>(SqlFragment sql, Func<DbDataReader, TRow> map, CancellationToken ct)
+        {
+            using var cmd = CreateCommand(sql.Sql, sql.Parameters);
+            var sw = StartTimer();
+            var list = new List<TRow>();
+            using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            while (await reader.ReadAsync(ct).ConfigureAwait(false))
+                list.Add(map(reader));
+            LogIfNeeded(sql.Sql, sw);
+            return list;
+        }
+
+        Task<object?> ISqlRunner.ScalarAsync(SqlFragment sql, CancellationToken ct) =>
+            ExecuteScalarInternalAsync(sql.Sql, sql.Parameters, ct);
 
         private MySqlCommand CreateCommand(string sql, IReadOnlyList<SqlParam> parameters)
         {

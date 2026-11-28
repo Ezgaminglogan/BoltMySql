@@ -101,6 +101,21 @@ namespace BoltMySql
         }
     }
 
+    /// <summary>
+    /// Marks a column as a foreign key to <see cref="Principal"/>'s [Key].
+    /// <c>EnsureTableAsync</c> adds the constraint (never cascades, never drops) and <c>Include</c> uses it to load related rows.
+    /// </summary>
+    [AttributeUsage(AttributeTargets.Property, Inherited = true)]
+    public sealed class ForeignKeyAttribute : Attribute
+    {
+        public Type Principal { get; }
+
+        public ForeignKeyAttribute(Type principal)
+        {
+            Principal = principal ?? throw new ArgumentNullException(nameof(principal));
+        }
+    }
+
     [AttributeUsage(AttributeTargets.Property, Inherited = true)]
     public sealed class IgnoreAttribute : Attribute
     {

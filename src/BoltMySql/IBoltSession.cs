@@ -13,6 +13,8 @@ namespace BoltMySql
 
         // Create
         Task<long> InsertAsync<T>(T entity, CancellationToken ct = default);
+        /// <summary>Insert, or update every non-key column when the key/unique index already exists. Returns the id like <see cref="InsertAsync{T}"/>.</summary>
+        Task<long> UpsertAsync<T>(T entity, CancellationToken ct = default);
         Task<int> InsertManyAsync<T>(IEnumerable<T> entities, CancellationToken ct = default);
 
         // Read

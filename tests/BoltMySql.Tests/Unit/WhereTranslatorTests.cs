@@ -133,6 +133,6 @@ public class WhereTranslatorTests
             WhereTranslator.Translate<Client>(x => x.FullName.Contains("a", StringComparison.OrdinalIgnoreCase)));
 
         Assert.Throws<NotSupportedException>(() =>
-            WhereTranslator.Translate<Client>(x => x.CreatedAtUtc.Year == 2026));
+            WhereTranslator.Translate<Client>(x => x.CreatedAtUtc.DayOfWeek == DayOfWeek.Monday));
     }
 }

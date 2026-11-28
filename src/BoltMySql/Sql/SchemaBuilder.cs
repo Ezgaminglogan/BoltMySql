@@ -101,6 +101,39 @@ namespace BoltMySql.Sql
             return statements;
         }
 
+        public static string ForeignKeyName(EntityMap map, ColumnMap fk) =>
+            SqlDialect.ValidateIdentifier($"FK_{map.TableName}_{fk.ColumnName}", "foreign key");
+
+        /// <summary>
+        /// ADD CONSTRAINT ... FOREIGN KEY for each [ForeignKey] column whose constraint is missing.
+        /// Default ON DELETE/UPDATE RESTRICT: deleting a parent with children fails instead of silently deleting data.
+        /// </summary>
+        public static List<string> BuildAddMissingForeignKeysSql(EntityMap map, IReadOnlyCollection<string> existingConstraints)
+        {
+            var existing = new HashSet<string>(existingConstraints, StringComparer.OrdinalIgnoreCase);
+            var statements = new List<string>();
+
+            foreach (var fk in map.ForeignKeys)
+            {
+                var principal = EntityMap.For(fk.References!);
+                var key = principal.RequireKey();
+                if (!string.Equals(fk.MySqlType, key.MySqlType, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException(
+                        $"[ForeignKey] '{map.EntityType.Name}.{fk.PropertyName}' is {fk.MySqlType} but '{principal.EntityType.Name}.{key.PropertyName}' is {key.MySqlType}. " +
+                        "MySQL requires the same column type; change the property type to match the key.");
+
+                var name = ForeignKeyName(map, fk);
+                if (existing.Contains(name))
+                    continue;
+
+                statements.Add(
+                    $"ALTER TABLE {map.QuotedTable} ADD CONSTRAINT {SqlDialect.QuoteIdentifier(name, "foreign key")} " +
+                    $"FOREIGN KEY ({fk.QuotedColumn}) REFERENCES {principal.QuotedTable} ({key.QuotedColumn});");
+            }
+
+            return statements;
+        }
+
         /// <summary>
         /// Supplies a safe DEFAULT when adding a NOT NULL column to a table that may already contain rows.
         /// MySQL/MariaDB disallows literal defaults on TEXT/BLOB columns, so those return null.

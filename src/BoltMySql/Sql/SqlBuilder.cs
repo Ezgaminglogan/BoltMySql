@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq.Expressions;
 using System.Text;
 using BoltMySql.Mapping;
@@ -68,6 +69,11 @@ namespace BoltMySql.Sql
                 sb.Append(" ORDER BY ")
                   .Append(orderCol.QuotedColumn)
                   .Append(descending ? " DESC" : " ASC");
+            }
+            else if (page.HasValue && map.KeyColumn != null)
+            {
+                // Paging without ORDER BY returns rows in arbitrary order, so pages could overlap or skip rows.
+                sb.Append(" ORDER BY ").Append(map.KeyColumn.QuotedColumn).Append(descending ? " DESC" : " ASC");
             }
 
             if (page.HasValue && pageSize.HasValue)
@@ -143,10 +149,55 @@ namespace BoltMySql.Sql
             EnsureGuidKey(entity, map);
 
             hasAutoIncrementKey = map.KeyColumn != null && map.KeyColumn.IsAutoIncrement;
-            var cols = map.InsertColumns;
-            var getters = CompiledMapper<T>.RawGetters;
-            var parameters = new List<SqlParam>(cols.Count);
+            var parameters = new List<SqlParam>(map.InsertColumns.Count);
+            var sb = AppendInsert(entity, map, map.InsertColumns, parameters);
 
+            if (hasAutoIncrementKey)
+                sb.Append("; SELECT LAST_INSERT_ID();");
+
+            return new SqlFragment(sb.ToString(), parameters);
+        }
+
+        /// <summary>
+        /// INSERT that updates the existing row when the key (or a unique index) already exists.
+        /// Uses <c>VALUES(col)</c>, which both MySQL 8 and MariaDB 10.4 accept.
+        /// </summary>
+        public static SqlFragment BuildUpsert<T>(T entity, out bool hasAutoIncrementKey)
+        {
+            if (entity == null)
+                throw new ArgumentNullException(nameof(entity));
+
+            var map = CompiledMapper<T>.Map;
+            var key = map.RequireKey();
+            EnsureGuidKey(entity, map);
+            hasAutoIncrementKey = key.IsAutoIncrement;
+
+            // An auto-increment key of 0 means "new row": let the server assign it.
+            var keyValue = CompiledMapper<T>.RawGetters[key.OrdinalIndex](entity);
+            var isNewAutoIncrement = hasAutoIncrementKey && Convert.ToInt64(keyValue, CultureInfo.InvariantCulture) == 0;
+            var cols = isNewAutoIncrement ? map.InsertColumns : map.Columns;
+
+            var parameters = new List<SqlParam>(cols.Count);
+            var sb = AppendInsert(entity, map, cols, parameters);
+
+            var assignments = new List<string>(map.UpdateColumns.Count + 1);
+            if (hasAutoIncrementKey) // makes LAST_INSERT_ID() return the existing row's id on update
+                assignments.Add($"{key.QuotedColumn} = LAST_INSERT_ID({key.QuotedColumn})");
+            foreach (var col in map.UpdateColumns)
+                assignments.Add($"{col.QuotedColumn} = VALUES({col.QuotedColumn})");
+            if (assignments.Count == 0)
+                assignments.Add($"{key.QuotedColumn} = {key.QuotedColumn}");
+
+            sb.Append(" ON DUPLICATE KEY UPDATE ").Append(string.Join(", ", assignments));
+            if (hasAutoIncrementKey)
+                sb.Append("; SELECT LAST_INSERT_ID();");
+
+            return new SqlFragment(sb.ToString(), parameters);
+        }
+
+        private static StringBuilder AppendInsert<T>(T entity, EntityMap map, IReadOnlyList<ColumnMap> cols, List<SqlParam> parameters)
+        {
+            var getters = CompiledMapper<T>.RawGetters;
             var sb = new StringBuilder();
             sb.Append("INSERT INTO ").Append(map.QuotedTable).Append(" (");
 
@@ -163,15 +214,10 @@ namespace BoltMySql.Sql
                 if (i > 0) sb.Append(", ");
                 var pName = SqlDialect.ParamName(i);
                 sb.Append(pName);
-                var val = getters[cols[i].OrdinalIndex](entity);
-                parameters.Add(new SqlParam(pName, TypeMap.ToDbValue(val)));
+                parameters.Add(new SqlParam(pName, TypeMap.ToDbValue(getters[cols[i].OrdinalIndex](entity))));
             }
 
-            sb.Append(')');
-            if (hasAutoIncrementKey)
-                sb.Append("; SELECT LAST_INSERT_ID();");
-
-            return new SqlFragment(sb.ToString(), parameters);
+            return sb.Append(')');
         }
 
         public static SqlFragment BuildInsertBatch<T>(IReadOnlyList<T> batch)
@@ -282,6 +328,28 @@ namespace BoltMySql.Sql
             var whereSql = WhereTranslator.TranslateInto(where, parameters, ref nextIndex);
             sb.Append(" WHERE ").Append(whereSql);
 
+            return new SqlFragment(sb.ToString(), parameters);
+        }
+
+        /// <summary>SELECT all columns WHERE col IN (@p0, ...). Caller guarantees at least one value.</summary>
+        public static SqlFragment BuildSelectWhereIn(EntityMap map, ColumnMap column, IReadOnlyList<object> values)
+        {
+            // shortcut: one IN list per Include, no chunking; split into batches if parents ever exceed ~10k rows
+            var parameters = new List<SqlParam>(values.Count);
+            var sb = new StringBuilder();
+            sb.Append("SELECT ").Append(map.SelectColumnsSql)
+              .Append(" FROM ").Append(map.QuotedTable)
+              .Append(" WHERE ").Append(column.QuotedColumn).Append(" IN (");
+
+            for (var i = 0; i < values.Count; i++)
+            {
+                if (i > 0) sb.Append(", ");
+                var name = SqlDialect.ParamName(i);
+                sb.Append(name);
+                parameters.Add(new SqlParam(name, TypeMap.ToDbValue(values[i])));
+            }
+
+            sb.Append(')');
             return new SqlFragment(sb.ToString(), parameters);
         }
 

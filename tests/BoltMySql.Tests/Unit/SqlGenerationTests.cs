@@ -174,6 +174,7 @@ public class SqlGenerationTests
 
         public Task EnsureTableAsync<T>(CancellationToken ct = default) => Task.CompletedTask;
         public Task<long> InsertAsync<T>(T entity, CancellationToken ct = default) => Task.FromResult(0L);
+        public Task<long> UpsertAsync<T>(T entity, CancellationToken ct = default) => Task.FromResult(0L);
         public Task<int> InsertManyAsync<T>(IEnumerable<T> entities, CancellationToken ct = default) => Task.FromResult(0);
         public Task<T?> FindAsync<T>(object id, CancellationToken ct = default) => Task.FromResult<T?>(default);
         public Task<T?> FirstOrDefaultAsync<T>(Expression<Func<T, bool>> where, CancellationToken ct = default) => Task.FromResult<T?>(default);

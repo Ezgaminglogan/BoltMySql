@@ -57,6 +57,40 @@ If you rename or remove a property, the old column stays untouched in MySQL so l
 
 ---
 
+## Relationships (`[ForeignKey]`)
+
+Put `[ForeignKey(typeof(Parent))]` on the child's column. Navigation properties (another entity, or a `List<T>` / `ICollection<T>` / `IEnumerable<T>` of entities) are never columns; you fill them with `Include` ([querying guide](querying-and-crud.md#related-rows-include)).
+
+```csharp
+[Table("customers")]
+public class Customer
+{
+    [Key, AutoIncrement] public long Id { get; set; }
+    [Required, MaxLength(80)] public string Name { get; set; } = "";
+    public List<Order> Orders { get; set; } = new();     // navigation: not a column
+}
+
+[Table("orders")]
+public class Order
+{
+    [Key, AutoIncrement] public long Id { get; set; }
+    [ForeignKey(typeof(Customer))] public long CustomerId { get; set; }
+    public decimal Amount { get; set; }
+    public Customer? Customer { get; set; }               // navigation: not a column
+}
+
+await db.EnsureTableAsync<Customer>();   // parent first
+await db.EnsureTableAsync<Order>();      // adds FK_orders_CustomerId
+```
+
+- `EnsureTableAsync` adds a missing `FOREIGN KEY` named `FK_{table}_{column}`. It never drops one and never uses `ON DELETE CASCADE`. Deleting a customer that still has orders fails, so data isn't silently removed.
+- **Order matters:** if the parent table doesn't exist yet, you get a clear `InvalidOperationException` telling you which `EnsureTableAsync` to call first.
+- **Types must match:** the column type must equal the parent key's type (`long` ↔ `long`). A mismatch such as `int` vs `long` throws before anything is sent to the server.
+- **Existing bad data:** adding the constraint to a table that already has orphan rows fails with the server's error. Fix the data, then run `EnsureTableAsync` again.
+- **Without the attribute:** a column named `CustomerId` still works for `Include` by naming convention, but no constraint is created.
+
+---
+
 ## Performance Notes
 
 - **Zero per-row reflection:** `CompiledMapper<T>` compiles `System.Linq.Expressions` delegates once per entity type for `DbDataReader → T`, property getters, and key assignment.

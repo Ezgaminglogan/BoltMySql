@@ -1,13 +1,15 @@
 using System;
 using System.Collections.Generic;
+using System.Data.Common;
 using System.Linq.Expressions;
 using System.Threading;
 using System.Threading.Tasks;
+using BoltMySql.Sql;
 using MySqlConnector;
 
 namespace BoltMySql
 {
-    public sealed class BoltDb : IBoltSession
+    public sealed class BoltDb : IBoltSession, ISqlRunner
     {
         private readonly string _connectionString;
         private readonly BoltOptions _options;
@@ -99,6 +101,15 @@ namespace BoltMySql
 
         public Task<long> InsertAsync<T>(T entity, CancellationToken ct = default) =>
             WithConnectionAsync(s => s.InsertAsync(entity, ct), ct);
+
+        public Task<long> UpsertAsync<T>(T entity, CancellationToken ct = default) =>
+            WithConnectionAsync(s => s.UpsertAsync(entity, ct), ct);
+
+        Task<List<TRow>> ISqlRunner.QueryAsync<TRow>(SqlFragment sql, Func<DbDataReader, TRow> map, CancellationToken ct) =>
+            WithConnectionAsync(s => ((ISqlRunner)s).QueryAsync(sql, map, ct), ct);
+
+        Task<object?> ISqlRunner.ScalarAsync(SqlFragment sql, CancellationToken ct) =>
+            WithConnectionAsync(s => ((ISqlRunner)s).ScalarAsync(sql, ct), ct);
 
         public Task<int> InsertManyAsync<T>(IEnumerable<T> entities, CancellationToken ct = default) =>
             WithConnectionAsync(s => s.InsertManyAsync(entities, ct), ct);

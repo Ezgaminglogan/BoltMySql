@@ -82,6 +82,77 @@ public class MySqlIntegrationTests : IClassFixture<IsolatedMySqlFixture>
     }
 
     [MySqlFact]
+    public async Task FluentQueries_Upsert_Join_Select_Aggregates_DateParts()
+    {
+        var db = _fixture.Db!;
+        await db.EnsureTableAsync<Client>();
+        await db.EnsureTableAsync<Loan>();
+        const int center = 9001;
+
+        var client = new Client { FullName = "Upsert Me", Phone = "09-9001", CenterId = center, Balance = 10m };
+        var id = await db.UpsertAsync(client);
+        Assert.True(id > 0);
+        Assert.Equal(id, client.Id);
+
+        client.Balance = 25m;
+        Assert.Equal(id, await db.UpsertAsync(client)); // updates the same row, returns its id
+        Assert.Equal(25m, (await db.FindAsync<Client>(id))!.Balance);
+
+        await db.InsertManyAsync(new[]
+        {
+            new Loan { CenterId = center, Status = LoanStatus.Active, Principal = 100m, StartDate = new DateTime(2026, 3, 1) },
+            new Loan { CenterId = center, Status = LoanStatus.Active, Principal = 300m, StartDate = new DateTime(2025, 7, 1) }
+        });
+
+        var loans = db.From<Loan>().Where(x => x.CenterId == center);
+        Assert.Equal(300m, await loans.MaxAsync(x => x.Principal));
+        Assert.Equal(200m, await loans.AvgAsync(x => x.Principal));
+        Assert.Equal(1, await db.From<Loan>().Where(x => x.CenterId == center && x.StartDate.Year == 2026).CountAsync());
+
+        var rows = await db.From<Loan>()
+            .Where(l => l.CenterId == center)
+            .Join<Client>((l, c) => l.CenterId == c.CenterId)
+            .OrderByDesc((l, c) => l.Principal)
+            .Select((l, c) => new { l.Principal, c.FullName, Year = l.StartDate.Year })
+            .ToListAsync();
+
+        Assert.Equal(2, rows.Count);
+        Assert.Equal(300m, rows[0].Principal);
+        Assert.Equal("Upsert Me", rows[0].FullName);
+        Assert.Equal(2025, rows[0].Year);
+    }
+
+    [MySqlFact]
+    public async Task ForeignKeys_AreEnforced_AndIncludeLoadsBothDirections()
+    {
+        var db = _fixture.Db!;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => db.EnsureTableAsync<Order>()); // customers missing
+        await db.EnsureTableAsync<Customer>();
+        await db.EnsureTableAsync<Order>();
+        await db.EnsureTableAsync<Order>(); // idempotent: constraint not re-added
+
+        var ana = new Customer { Name = "Ana" };
+        var ben = new Customer { Name = "Ben" };
+        await db.InsertAsync(ana);
+        await db.InsertAsync(ben);
+        await db.InsertManyAsync(new[]
+        {
+            new Order { CustomerId = ana.Id, Amount = 5m },
+            new Order { CustomerId = ana.Id, Amount = 6m }
+        });
+
+        // RESTRICT: an order for a customer that doesn't exist is rejected by the server
+        await Assert.ThrowsAsync<MySqlException>(() => db.InsertAsync(new Order { CustomerId = 999_999, Amount = 1m }));
+
+        var customers = await db.From<Customer>().Include(c => c.Orders).OrderBy(c => c.Name).ToListAsync();
+        Assert.Equal(2, customers[0].Orders.Count);
+        Assert.Empty(customers[1].Orders);
+
+        var orders = await db.From<Order>().Include(o => o.Customer).ToListAsync();
+        Assert.All(orders, o => Assert.Equal("Ana", o.Customer!.Name));
+    }
+
+    [MySqlFact]
     public async Task FullCrud_Paging_Aggregates_Patch_AndDeleteWhere()
     {
         var db = _fixture.Db!;

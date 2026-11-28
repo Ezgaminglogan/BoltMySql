@@ -2,6 +2,30 @@
 
 All notable changes to **BoltMySql** are documented in this file.
 
+## [0.2.0] - 2026-11-28
+
+> **Breaking:** custom `IBoltSession` implementations must add `UpsertAsync<T>`. `x.Col != value` on nullable columns now matches NULL rows, paging without `orderBy` now sorts by the key, and `long`-backed enums map to `BIGINT`.
+
+### Added
+- Fluent `From<T>()`: `ThenBy` / `ThenByDesc`, `MinAsync`, `MaxAsync`, `SumAsync<TResult>`, `AvgAsync` on any column.
+- `Select(x => new { ... })` projections that read only the referenced columns (anonymous types, DTOs, constructors).
+- Two-table `INNER JOIN`: `From<A>().Join<B>((a, b) => ...)` with `Where`, ordering, paging, `CountAsync`, and `Select`.
+- `x.Date.Year` / `.Month` / `.Day` in `Where`, ordering, aggregates and projections (`YEAR()/MONTH()/DAY()`).
+- `[ForeignKey(typeof(Parent))]`: `EnsureTableAsync` adds missing `FOREIGN KEY` constraints (RESTRICT, never dropped), checks the parent table exists and the column type matches.
+- `From<T>().Include(x => x.Children)` / `.Include(x => x.Parent)`: loads related rows with one `IN (...)` query per Include. Navigation properties are no longer treated as columns.
+- Docs: [From Raw SQL to BoltMySql](docs/raw-sql-to-boltmysql.md) guide.
+- `IBoltSession.UpsertAsync<T>` (`INSERT ... ON DUPLICATE KEY UPDATE`), returning the row id for `[AutoIncrement]` keys. **Custom `IBoltSession` implementations must add this member.**
+
+### Fixed
+- `long`/`uint`-backed enums no longer overflow: values bind as the enum's underlying type, read back as 64-bit, and map to `BIGINT` columns.
+- `x.Col != value` on a nullable column now also matches `NULL` rows (`(col <> @p OR col IS NULL)`), matching C# semantics.
+- Table, column and index names longer than 64 characters are rejected at map time instead of failing on the server.
+- Paging without `orderBy` now orders by the primary key so pages are stable.
+- `PatchBuilder.Set` rejects any `[Key]` column (previously only `[AutoIncrement]`).
+
+### Changed
+- Docs: clarified `InsertAsync` return value for non-auto-increment keys and that `InsertManyAsync` is not atomic.
+
 ## [0.1.1] - 2026-11-28
 
 ### Fixed

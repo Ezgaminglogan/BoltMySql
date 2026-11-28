@@ -155,6 +155,97 @@ public class DuplicateKeyEntity
     public int Id2 { get; set; }
 }
 
+public enum BigFlag : long
+{
+    None = 0,
+    Huge = 5_000_000_000
+}
+
+[Table("big_enum_items")]
+public class BigEnumItem
+{
+    [Key, AutoIncrement]
+    public long Id { get; set; }
+
+    public BigFlag Flag { get; set; }
+}
+
+public class EntityWithAVeryLongClassNameThatPushesTheDefaultIndexNamePastLimit
+{
+    [Key]
+    public int Id { get; set; }
+
+    [Index]
+    public string? SomeRatherLongColumnName { get; set; }
+}
+
+[Table("customers")]
+public class Customer
+{
+    [Key, AutoIncrement]
+    public long Id { get; set; }
+
+    [Required, MaxLength(80)]
+    public string Name { get; set; } = "";
+
+    public List<Order> Orders { get; set; } = new();
+    public List<Invoice> Invoices { get; set; } = new();
+}
+
+[Table("orders")]
+public class Order
+{
+    [Key, AutoIncrement]
+    public long Id { get; set; }
+
+    [ForeignKey(typeof(Customer))]
+    public long CustomerId { get; set; }
+
+    public decimal Amount { get; set; }
+
+    public Customer? Customer { get; set; }
+}
+
+[Table("invoices")]
+public class Invoice
+{
+    [Key, AutoIncrement]
+    public long Id { get; set; }
+
+    public long CustomerId { get; set; } // foreign key by naming convention only (no constraint)
+
+    public decimal Total { get; set; }
+}
+
+[Table("bad_fk_orders")]
+public class BadFkOrder
+{
+    [Key, AutoIncrement]
+    public long Id { get; set; }
+
+    [ForeignKey(typeof(Customer))]
+    public int CustomerId { get; set; } // INT vs BIGINT key: must be rejected
+}
+
+public class Lonely
+{
+    [Key]
+    public long Id { get; set; }
+
+    public List<Client> Clients { get; set; } = new(); // Client has no LonelyId: Include must explain the fix
+}
+
+public class NoKeyEntity
+{
+    public string? Name { get; set; }
+}
+
+public class ClientRow
+{
+    public string Name { get; set; } = "";
+    public int Year { get; set; }
+}
+
 public class InvalidAutoIncrementEntity
 {
     [Key, AutoIncrement]

@@ -180,6 +180,7 @@ dotnet test BoltMySql.slnx
 |---|---|
 | [Getting Started](https://github.com/Ezgaminglogan/BoltMySql/blob/main/docs/getting-started.md) | Setup, connection strings, WinForms (.NET Framework) & Blazor/ASP.NET Core DI, `BoltOptions` |
 | [Querying, CRUD, Patch & Transactions](https://github.com/Ezgaminglogan/BoltMySql/blob/main/docs/querying-and-crud.md) | Every `IBoltSession` method, fluent `From<T>()`, supported `Where` lambdas, and safe raw SQL |
+| [From Raw SQL to BoltMySql](https://github.com/Ezgaminglogan/BoltMySql/blob/main/docs/raw-sql-to-boltmysql.md) | Side-by-side SQL → BoltMySql for CREATE, INSERT, SELECT, JOIN, UPDATE, DELETE, plus speed tips |
 | [Schema, Attributes & Type Mapping](https://github.com/Ezgaminglogan/BoltMySql/blob/main/docs/schema-and-types.md) | All attributes, CLR-to-MySQL types, and additive-only `EnsureTableAsync<T>()` |
 | [Troubleshooting & FAQ](https://github.com/Ezgaminglogan/BoltMySql/blob/main/docs/troubleshooting.md) | Common errors (`NotSupportedException`, `[Key]`, transactions) and live DB testing |
 

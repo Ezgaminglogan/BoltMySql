@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Data.Common;
 using System.Linq;
 using System.Linq.Expressions;
 using System.Reflection;
@@ -35,16 +36,22 @@ namespace BoltMySql.Sql
 
     internal sealed class WhereTranslator
     {
-        private readonly EntityMap _map;
-        private readonly ParameterExpression _param;
+        private readonly IReadOnlyList<EntityMap> _maps;
+        private readonly IReadOnlyList<ParameterExpression> _params;
+        private readonly bool _qualify;
         private readonly List<SqlParam> _parameters;
         private readonly StringBuilder _sql = new StringBuilder();
         private int _nextParamIndex;
 
-        private WhereTranslator(EntityMap map, ParameterExpression param, List<SqlParam> parameters, int startParamIndex)
+        // maps: entity map for each lambda parameter, by position. qualify: prefix columns with their table (joins).
+        private WhereTranslator(LambdaExpression lambda, IReadOnlyList<EntityMap> maps, bool qualify, List<SqlParam> parameters, int startParamIndex)
         {
-            _map = map;
-            _param = param;
+            if (lambda.Parameters.Count > maps.Count)
+                throw new ArgumentException("Lambda has more parameters than entity maps.", nameof(lambda));
+
+            _maps = maps;
+            _params = lambda.Parameters;
+            _qualify = qualify;
             _parameters = parameters;
             _nextParamIndex = startParamIndex;
         }
@@ -55,23 +62,70 @@ namespace BoltMySql.Sql
                 throw new ArgumentNullException(nameof(predicate));
 
             var parameters = new List<SqlParam>();
-            var translator = new WhereTranslator(EntityMap.For<T>(), predicate.Parameters[0], parameters, startParamIndex);
-            translator.VisitBoolean(predicate.Body);
-            return new SqlFragment(translator._sql.ToString(), parameters);
+            var sql = TranslateInto(predicate, new[] { EntityMap.For<T>() }, false, parameters, ref startParamIndex);
+            return new SqlFragment(sql, parameters);
         }
 
         public static string TranslateInto<T>(
             Expression<Func<T, bool>> predicate,
+            List<SqlParam> parameters,
+            ref int nextParamIndex) =>
+            TranslateInto(predicate, new[] { EntityMap.For<T>() }, false, parameters, ref nextParamIndex);
+
+        public static string TranslateInto(
+            LambdaExpression predicate,
+            IReadOnlyList<EntityMap> maps,
+            bool qualify,
             List<SqlParam> parameters,
             ref int nextParamIndex)
         {
             if (predicate == null)
                 throw new ArgumentNullException(nameof(predicate));
 
-            var translator = new WhereTranslator(EntityMap.For<T>(), predicate.Parameters[0], parameters, nextParamIndex);
+            var translator = new WhereTranslator(predicate, maps, qualify, parameters, nextParamIndex);
             translator.VisitBoolean(predicate.Body);
             nextParamIndex = translator._nextParamIndex;
             return translator._sql.ToString();
+        }
+
+        /// <summary>SQL for a column selector such as <c>x =&gt; x.Name</c> or <c>(a, b) =&gt; b.CreatedAt.Year</c>.</summary>
+        public static string ColumnSql(LambdaExpression selector, IReadOnlyList<EntityMap> maps, bool qualify)
+        {
+            if (selector == null)
+                throw new ArgumentNullException(nameof(selector));
+
+            var translator = new WhereTranslator(selector, maps, qualify, new List<SqlParam>(), 0);
+            if (translator.TryExtractEntityColumn(selector.Body, out _, out var sql))
+                return sql;
+
+            throw new NotSupportedException(
+                $"Expression '{selector}' is not a simple column selector. Only direct property access like 'x => x.Property' (or x.Date.Year/Month/Day) is supported.");
+        }
+
+        /// <summary>
+        /// Builds the SELECT list and a row materializer for a projection such as <c>x =&gt; new { x.Id, x.Name }</c>.
+        /// Every entity column referenced becomes one SELECT column; the rest of the projection (string concatenation, etc.)
+        /// runs on the values read back, so it never filters rows client-side.
+        /// </summary>
+        public static (string SelectSql, Func<DbDataReader, TResult> Map) BuildProjection<TResult>(
+            LambdaExpression selector, IReadOnlyList<EntityMap> maps, bool qualify)
+        {
+            if (selector == null)
+                throw new ArgumentNullException(nameof(selector));
+
+            var translator = new WhereTranslator(selector, maps, qualify, new List<SqlParam>(), 0);
+            var rewriter = new ProjectionRewriter(translator);
+            var body = rewriter.Visit(selector.Body);
+
+            if (rewriter.Columns.Count == 0)
+                throw new NotSupportedException($"Projection '{selector}' reads no columns.");
+
+            if (body.Type != typeof(TResult))
+                body = Expression.Convert(body, typeof(TResult));
+
+            // shortcut: compiles the materializer per Select() call; cache by expression shape if it shows up in profiles
+            var map = Expression.Lambda<Func<DbDataReader, TResult>>(body, rewriter.Reader).Compile();
+            return (string.Join(", ", rewriter.Columns), map);
         }
 
         public static ColumnMap ExtractColumn<T>(LambdaExpression selector)
@@ -174,17 +228,17 @@ namespace BoltMySql.Sql
             if (member.Member.Name == "HasValue" &&
                 member.Expression != null &&
                 Nullable.GetUnderlyingType(member.Expression.Type) != null &&
-                TryExtractEntityColumn(member.Expression, out var nullableCol))
+                TryExtractEntityColumn(member.Expression, out _, out var nullableSql))
             {
-                _sql.Append(nullableCol.QuotedColumn);
+                _sql.Append(nullableSql);
                 _sql.Append(negated ? " IS NULL" : " IS NOT NULL");
                 return;
             }
 
             // Direct bool entity column: x.IsActive / !x.IsActive
-            if (TryExtractEntityColumn(member, out var col) && col.UnderlyingType == typeof(bool))
+            if (TryExtractEntityColumn(member, out var col, out var colSql) && col.UnderlyingType == typeof(bool))
             {
-                _sql.Append(col.QuotedColumn);
+                _sql.Append(colSql);
                 _sql.Append(negated ? " = 0" : " = 1");
                 return;
             }
@@ -203,32 +257,35 @@ namespace BoltMySql.Sql
 
         private void VisitComparison(BinaryExpression bin)
         {
-            var leftIsCol = TryExtractEntityColumn(bin.Left, out var leftCol);
-            var rightIsCol = TryExtractEntityColumn(bin.Right, out var rightCol);
+            var leftIsCol = TryExtractEntityColumn(bin.Left, out var leftCol, out var leftSql);
+            var rightIsCol = TryExtractEntityColumn(bin.Right, out var rightCol, out var rightSql);
 
             if (leftIsCol && rightIsCol)
             {
-                _sql.Append(leftCol.QuotedColumn)
+                _sql.Append(leftSql)
                     .Append(' ')
                     .Append(ComparisonOperator(bin.NodeType))
                     .Append(' ')
-                    .Append(rightCol.QuotedColumn);
+                    .Append(rightSql);
                 return;
             }
 
             ColumnMap col;
+            string colSql;
             Expression valueExpr;
             ExpressionType op;
 
             if (leftIsCol && !ContainsParameter(bin.Right))
             {
                 col = leftCol;
+                colSql = leftSql;
                 valueExpr = bin.Right;
                 op = bin.NodeType;
             }
             else if (rightIsCol && !ContainsParameter(bin.Left))
             {
                 col = rightCol;
+                colSql = rightSql;
                 valueExpr = bin.Left;
                 op = FlipComparison(bin.NodeType);
             }
@@ -242,12 +299,12 @@ namespace BoltMySql.Sql
             {
                 if (op == ExpressionType.Equal)
                 {
-                    _sql.Append(col.QuotedColumn).Append(" IS NULL");
+                    _sql.Append(colSql).Append(" IS NULL");
                     return;
                 }
                 if (op == ExpressionType.NotEqual)
                 {
-                    _sql.Append(col.QuotedColumn).Append(" IS NOT NULL");
+                    _sql.Append(colSql).Append(" IS NOT NULL");
                     return;
                 }
 
@@ -256,7 +313,16 @@ namespace BoltMySql.Sql
             }
 
             var pName = AddParam(value);
-            _sql.Append(col.QuotedColumn)
+
+            // C# `x.Col != v` is true for null rows; SQL `<>` is not, so include them explicitly.
+            if (op == ExpressionType.NotEqual && col.IsNullable)
+            {
+                _sql.Append('(').Append(colSql).Append(" <> ").Append(pName)
+                    .Append(" OR ").Append(colSql).Append(" IS NULL)");
+                return;
+            }
+
+            _sql.Append(colSql)
                 .Append(' ')
                 .Append(ComparisonOperator(op))
                 .Append(' ')
@@ -274,7 +340,7 @@ namespace BoltMySql.Sql
                  call.Method.Name == nameof(string.EndsWith) ||
                  call.Method.Name == nameof(string.Contains)))
             {
-                if (!TryExtractEntityColumn(call.Object, out var col) || ContainsParameter(call.Arguments[0]))
+                if (!TryExtractEntityColumn(call.Object, out _, out var colSql) || ContainsParameter(call.Arguments[0]))
                     throw Unsupported(call);
 
                 var raw = (string?)EvaluateValue(call.Arguments[0]);
@@ -293,7 +359,7 @@ namespace BoltMySql.Sql
                 };
 
                 var pName = AddParam(pattern);
-                _sql.Append(col.QuotedColumn)
+                _sql.Append(colSql)
                     .Append(" LIKE ")
                     .Append(pName)
                     .Append(" ESCAPE '")
@@ -331,7 +397,7 @@ namespace BoltMySql.Sql
 
         private void EmitInClause(Expression sourceExpr, Expression itemExpr, Expression originalExpr)
         {
-            if (!TryExtractEntityColumn(itemExpr, out var col) || ContainsParameter(sourceExpr))
+            if (!TryExtractEntityColumn(itemExpr, out _, out var colSql) || ContainsParameter(sourceExpr))
                 throw Unsupported(originalExpr);
 
             var rawSource = EvaluateValue(sourceExpr);
@@ -360,14 +426,14 @@ namespace BoltMySql.Sql
 
             if (nonNullValues.Count == 0 && hasNull)
             {
-                _sql.Append(col.QuotedColumn).Append(" IS NULL");
+                _sql.Append(colSql).Append(" IS NULL");
                 return;
             }
 
             if (hasNull)
                 _sql.Append('(');
 
-            _sql.Append(col.QuotedColumn).Append(" IN (");
+            _sql.Append(colSql).Append(" IN (");
             for (var i = 0; i < nonNullValues.Count; i++)
             {
                 if (i > 0)
@@ -377,12 +443,27 @@ namespace BoltMySql.Sql
             _sql.Append(')');
 
             if (hasNull)
-                _sql.Append(" OR ").Append(col.QuotedColumn).Append(" IS NULL)");
+                _sql.Append(" OR ").Append(colSql).Append(" IS NULL)");
         }
 
-        private bool TryExtractEntityColumn(Expression expr, out ColumnMap column)
+        /// <summary>
+        /// Recognizes an entity column (optionally via <c>.Value</c> or a <c>.Year/.Month/.Day</c> date part).
+        /// <paramref name="sql"/> is the quoted (and, for joins, table-qualified) SQL for it.
+        /// </summary>
+        private bool TryExtractEntityColumn(Expression expr, out ColumnMap column, out string sql)
         {
             var unwrapped = UnwrapConvert(expr);
+
+            // Date parts: x.Created.Year / .Month / .Day -> YEAR(col) / MONTH(col) / DAY(col)
+            if (unwrapped is MemberExpression part &&
+                part.Expression != null &&
+                IsDateType(TypeMap.UnwrapNullable(part.Expression.Type)) &&
+                DatePartFunctions.TryGetValue(part.Member.Name, out var func) &&
+                TryExtractEntityColumn(part.Expression, out column, out var inner))
+            {
+                sql = func + "(" + inner + ")";
+                return true;
+            }
 
             // Handle x.NullableProp.Value
             if (unwrapped is MemberExpression valueMember &&
@@ -394,25 +475,95 @@ namespace BoltMySql.Sql
             }
 
             if (unwrapped is MemberExpression member &&
-                member.Expression == _param &&
+                member.Expression is ParameterExpression p &&
                 member.Member is PropertyInfo prop)
             {
-                if (_map.ByPropertyName.TryGetValue(prop.Name, out column!))
-                    return true;
+                var index = IndexOfParam(p);
+                if (index >= 0)
+                {
+                    var map = _maps[index];
+                    if (!map.ByPropertyName.TryGetValue(prop.Name, out column!))
+                        throw new NotSupportedException(
+                            $"Property '{map.EntityType.Name}.{prop.Name}' is not mapped to a database column (check [Ignore]).");
 
-                throw new NotSupportedException(
-                    $"Property '{_map.EntityType.Name}.{prop.Name}' is not mapped to a database column (check [Ignore]).");
+                    sql = _qualify ? map.QuotedTable + "." + column.QuotedColumn : column.QuotedColumn;
+                    return true;
+                }
             }
 
             column = null!;
+            sql = null!;
             return false;
+        }
+
+        private static readonly Dictionary<string, string> DatePartFunctions = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["Year"] = "YEAR",
+            ["Month"] = "MONTH",
+            ["Day"] = "DAY"
+        };
+
+        private static bool IsDateType(Type t)
+        {
+#if NET8_0_OR_GREATER
+            if (t == typeof(DateOnly))
+                return true;
+#endif
+            return t == typeof(DateTime) || t == typeof(DateTimeOffset);
+        }
+
+        private int IndexOfParam(ParameterExpression p)
+        {
+            for (var i = 0; i < _params.Count; i++)
+            {
+                if (_params[i] == p)
+                    return i;
+            }
+            return -1;
         }
 
         private bool ContainsParameter(Expression expr)
         {
-            var finder = new ParameterFinder(_param);
+            var finder = new ParameterFinder(_params);
             finder.Visit(expr);
             return finder.Found;
+        }
+
+        private sealed class ProjectionRewriter : ExpressionVisitor
+        {
+            private static readonly MethodInfo ReadScalarMethod =
+                typeof(DataReaderHelpers).GetMethod(nameof(DataReaderHelpers.ReadScalar))!;
+
+            private readonly WhereTranslator _translator;
+            private readonly Dictionary<string, int> _ordinals = new Dictionary<string, int>(StringComparer.Ordinal);
+
+            public ProjectionRewriter(WhereTranslator translator) => _translator = translator;
+
+            public ParameterExpression Reader { get; } = Expression.Parameter(typeof(DbDataReader), "reader");
+            public List<string> Columns { get; } = new List<string>();
+
+            protected override Expression VisitMember(MemberExpression node)
+            {
+                if (!_translator.TryExtractEntityColumn(node, out _, out var sql))
+                    return base.VisitMember(node);
+
+                if (!_ordinals.TryGetValue(sql, out var ordinal))
+                {
+                    ordinal = Columns.Count;
+                    Columns.Add(sql);
+                    _ordinals[sql] = ordinal;
+                }
+
+                return Expression.Call(ReadScalarMethod.MakeGenericMethod(node.Type), Reader, Expression.Constant(ordinal));
+            }
+
+            protected override Expression VisitParameter(ParameterExpression node)
+            {
+                if (_translator.IndexOfParam(node) >= 0)
+                    throw new NotSupportedException(
+                        "Select must read individual columns, e.g. x => new { x.Id, x.Name }. Selecting the whole entity is what ToListAsync() does.");
+                return base.VisitParameter(node);
+            }
         }
 
         private static Expression UnwrapConvert(Expression expr)
@@ -561,15 +712,18 @@ namespace BoltMySql.Sql
 
         private sealed class ParameterFinder : ExpressionVisitor
         {
-            private readonly ParameterExpression _target;
+            private readonly IReadOnlyList<ParameterExpression> _targets;
             public bool Found { get; private set; }
 
-            public ParameterFinder(ParameterExpression target) => _target = target;
+            public ParameterFinder(IReadOnlyList<ParameterExpression> targets) => _targets = targets;
 
             protected override Expression VisitParameter(ParameterExpression node)
             {
-                if (node == _target)
-                    Found = true;
+                for (var i = 0; i < _targets.Count; i++)
+                {
+                    if (node == _targets[i])
+                        Found = true;
+                }
                 return base.VisitParameter(node);
             }
         }

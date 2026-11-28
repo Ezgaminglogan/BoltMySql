@@ -15,8 +15,8 @@ namespace BoltMySql
         public PatchBuilder<T> Set<TValue>(Expression<Func<T, TValue>> property, TValue value)
         {
             var col = WhereTranslator.ExtractColumn<T>(property);
-            if (col.IsAutoIncrement)
-                throw new InvalidOperationException($"Cannot patch [AutoIncrement] column '{col.ColumnName}'.");
+            if (col.IsKey)
+                throw new InvalidOperationException($"Cannot patch [Key] column '{col.ColumnName}'.");
 
             for (var i = 0; i < _assignments.Count; i++)
             {

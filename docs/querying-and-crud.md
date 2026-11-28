@@ -19,6 +19,17 @@ await db.InsertAsync(item); // item.Id is now populated
 int inserted = await db.InsertManyAsync(batchOfClients);
 ```
 
+### Insert or update (`UpsertAsync`)
+```csharp
+// Inserts the row, or updates every non-key column if the key (or a [UniqueIndex]) already exists.
+long id = await db.UpsertAsync(client); // client.Id is set either way for [AutoIncrement] keys
+```
+Uses `INSERT ... ON DUPLICATE KEY UPDATE col = VALUES(col)`, which works on MySQL 8 and MariaDB 10.4+. An `[AutoIncrement]` key of `0` always inserts a new row.
+
+> **Notes:**
+> - `InsertAsync` returns the new id only for `[AutoIncrement]` keys. For other keys (Guid, string) it returns the affected-row count (`1`); read the key from the entity instead.
+> - `InsertManyAsync` does **not** write auto-increment ids back to the entities, and each batch is a separate statement. Wrap it in `db.TransactionAsync(tx => tx.InsertManyAsync(rows))` if you need all-or-nothing.
+
 ---
 
 ## Read (`FindAsync`, `FirstOrDefaultAsync`, `GetAsync`, `GetPageAsync`)
@@ -68,6 +79,63 @@ List<Loan> rows = await query
 // Other terminal methods on From<T>():
 // .ToPageAsync(), .FirstOrDefaultAsync(), .CountAsync(), .ExistsAsync()
 ```
+
+### Sort by several columns
+```csharp
+var rows = await db.From<Loan>()
+    .OrderBy(x => x.CenterId)
+    .ThenByDesc(x => x.StartDate)
+    .ToListAsync();
+```
+Paging without any `OrderBy` sorts by the primary key so pages never overlap.
+
+### Min / Max / Sum / Avg on any column
+```csharp
+var loans = db.From<Loan>().Where(x => x.CenterId == 7);
+
+decimal biggest  = await loans.MaxAsync(x => x.Principal);
+DateTime oldest  = await loans.MinAsync(x => x.StartDate);
+int      centers = await db.From<Client>().SumAsync(x => x.CenterId);
+decimal  average = await loans.AvgAsync(x => x.Principal);
+```
+When no rows match, these return `default` (0, `DateTime.MinValue`, `null`). Select a nullable column (`x => (DateTime?)x.StartDate`) if you need to tell "no rows" apart.
+
+### Select only the columns you need
+```csharp
+var names = await db.From<Client>()
+    .Where(x => x.IsActive)
+    .Select(x => new { x.Id, x.FullName, Joined = x.CreatedAtUtc.Year })
+    .ToListAsync();
+```
+Only `Id`, `FullName` and `YEAR(CreatedAtUtc)` are read. You can project into an anonymous type, a DTO (`new ClientRow { Name = x.FullName }`), or a constructor. Simple C# like `x.FirstName + " " + x.LastName` runs on the values after they are read. `Select(x => x)` throws: use `ToListAsync()` for whole entities.
+
+### Join two tables
+```csharp
+var rows = await db.From<Loan>()
+    .Where(l => l.Status == LoanStatus.Active)
+    .Join<Client>((loan, client) => loan.ClientId == client.Id)
+    .Where((loan, client) => client.IsActive)
+    .OrderByDesc((loan, client) => loan.StartDate)
+    .Page(1, 50)
+    .Select((loan, client) => new { loan.Id, loan.Principal, client.FullName })
+    .ToListAsync();
+```
+This is an `INNER JOIN`; every column is qualified by table name and every value is a parameter. A join also supports `.CountAsync()`, `.ExistsAsync()`, and `.ToPageAsync()` / `.FirstOrDefaultAsync()` after `Select`. Joining a table to itself throws `NotSupportedException`; use `RawQueryAsync` for that.
+
+### Related rows (`Include`)
+```csharp
+// One-to-many: each customer gets its Orders list
+var customers = await db.From<Customer>()
+    .Where(c => c.Name.StartsWith("A"))
+    .Include(c => c.Orders)
+    .ToListAsync();
+
+// Many-to-one: each order gets its Customer
+var orders = await db.From<Order>().Include(o => o.Customer).Page(1, 50).ToListAsync();
+```
+Each `Include` runs **one** extra query (`WHERE CustomerId IN (@p0, @p1, ...)`) after the main one, so 500 customers cost 2 queries, not 501. Rows with no children get an empty list, never `null`. There's no lazy loading and no tracking: what you load is what you get. Set up the relationship with `[ForeignKey]` ([schema guide](schema-and-types.md#relationships-foreignkey)).
+
+> Aggregates, `Select`, `Join`, `ThenBy` and `Include` need a `BoltDb` or `tx` session. They throw `NotSupportedException` on a custom `IBoltSession` implementation.
 
 ---
 
@@ -165,14 +233,16 @@ long createdId = await db.TransactionAsync(async tx =>
 | `x.FullName.Contains(term)` | `` `FullName` LIKE @p0 ESCAPE '!' `` (`"%" + EscapeLike(term) + "%"`) |
 | `ids.Contains(x.Id)` (`T[]`, `List<T>`, `HashSet<T>`, `IEnumerable<T>`) | `` `Id` IN (@p0, @p1, ...) `` (empty collection emits `1 = 0`) |
 | `x.Status == LoanStatus.Active` | `` `Status` = @p0 `` (bound as integer) |
+| `x.CreatedAtUtc.Year == 2026`, `.Month`, `.Day` (`DateTime`, `DateTimeOffset`, `DateOnly`) | `` YEAR(`CreatedAtUtc`) = @p0 `` |
+| `x.Phone != "123"` on a nullable column | `` (`Phone` <> @p0 OR `Phone` IS NULL) `` (matches C#: null rows are "not equal") |
 
 **Not supported in lambdas (throws `NotSupportedException`):**
 - String transformations like `x.FullName.ToLower()`, `.Trim()`, `.Substring()`, or `Contains(str, StringComparison)`.
 - Arithmetic inside predicates like `x.Balance + 10 > 100`.
-- Date component accessors like `x.CreatedAtUtc.Year == 2026`.
+- Other date accessors like `.DayOfWeek`, `.Hour`, `.Date`.
 - `[Ignore]` properties.
 
-Use `RawQueryAsync` / `RawExecuteAsync` for complex SQL or multi-table joins.
+Use `RawQueryAsync` / `RawExecuteAsync` for complex SQL (GROUP BY, outer joins, self-joins).
 
 ---
 

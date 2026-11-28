@@ -19,6 +19,8 @@ namespace BoltMySql.Mapping
         public bool IsAutoIncrement { get; }
         public string MySqlType { get; }
         public int OrdinalIndex { get; }
+        /// <summary>Principal entity type from <see cref="ForeignKeyAttribute"/>, or null.</summary>
+        public Type? References { get; }
 
         public ColumnMap(
             PropertyInfo property,
@@ -28,8 +30,10 @@ namespace BoltMySql.Mapping
             bool isKey,
             bool isAutoIncrement,
             string mySqlType,
-            int ordinalIndex)
+            int ordinalIndex,
+            Type? references = null)
         {
+            References = references;
             Property = property;
             PropertyName = property.Name;
             ColumnName = columnName;
@@ -74,6 +78,8 @@ namespace BoltMySql.Mapping
         public IReadOnlyDictionary<string, ColumnMap> ByPropertyName { get; }
         public IReadOnlyDictionary<string, ColumnMap> ByColumnName { get; }
         public IReadOnlyList<IndexMap> Indexes { get; }
+        /// <summary>Columns with an explicit [ForeignKey].</summary>
+        public IReadOnlyList<ColumnMap> ForeignKeys { get; }
         public string SelectColumnsSql { get; }
 
         private EntityMap(Type entityType)
@@ -105,6 +111,8 @@ namespace BoltMySql.Mapping
                     continue;
                 if (prop.GetCustomAttribute<IgnoreAttribute>() != null)
                     continue;
+                if (TypeMap.IsNavigation(prop.PropertyType, out _, out _))
+                    continue; // loaded with Include(), never a column
 
                 var colAttr = prop.GetCustomAttribute<ColumnAttribute>();
                 var colName = SqlDialect.ValidateIdentifier(colAttr?.Name ?? prop.Name, "column");
@@ -129,7 +137,8 @@ namespace BoltMySql.Mapping
                 var isNullable = !isKey && !isRequired && (isNullableValueType || !prop.PropertyType.IsValueType);
 
                 var mySqlType = TypeMap.GetMySqlColumnType(prop, underlying);
-                var colMap = new ColumnMap(prop, colName, underlying, isNullable, isKey, isAutoInc, mySqlType, columns.Count);
+                var references = prop.GetCustomAttribute<ForeignKeyAttribute>()?.Principal;
+                var colMap = new ColumnMap(prop, colName, underlying, isNullable, isKey, isAutoInc, mySqlType, columns.Count, references);
 
                 if (isKey)
                 {
@@ -176,6 +185,7 @@ namespace BoltMySql.Mapping
             ByPropertyName = byProp;
             ByColumnName = byCol;
             Indexes = indexes;
+            ForeignKeys = columns.FindAll(c => c.References != null);
 
             var quotedCols = new string[columns.Count];
             for (var i = 0; i < columns.Count; i++)

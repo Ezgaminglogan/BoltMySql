@@ -13,6 +13,9 @@ namespace BoltMySql.Mapping
         public static readonly Func<T, object?>[] RawGetters = BuildGetters();
         public static readonly Action<T, object>? KeySetter = BuildKeySetter();
 
+        /// <summary>Ordinals for SQL that selects <see cref="EntityMap.SelectColumnsSql"/> (columns in map order).</summary>
+        public static readonly int[] SelectOrdinals = System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Range(0, Map.Columns.Count));
+
         public static int[] ResolveOrdinals(DbDataReader reader)
         {
             var cols = Map.Columns;
@@ -116,8 +119,8 @@ namespace BoltMySql.Mapping
                 readValue = CallHelper(nameof(DataReaderHelpers.ReadBytes), readerParam, ordVar);
             else if (underlyingType.IsEnum)
             {
-                var intVal = CallHelper(nameof(DataReaderHelpers.ReadInt32), readerParam, ordVar);
-                readValue = Expression.Convert(intVal, underlyingType);
+                var longVal = CallHelper(nameof(DataReaderHelpers.ReadInt64), readerParam, ordVar);
+                readValue = Expression.Convert(longVal, underlyingType);
             }
             else
             {
@@ -235,6 +238,18 @@ namespace BoltMySql.Mapping
             return Convert.ChangeType(val, targetType, CultureInfo.InvariantCulture);
         }
 
+        /// <summary>Converts a scalar result (MIN/MAX/SUM/AVG) to <typeparamref name="T"/>; SQL NULL becomes <c>default</c>.</summary>
+        public static T ConvertScalar<T>(object? value)
+        {
+            if (value == null || value is DBNull)
+                return default!;
+
+            var target = TypeMap.UnwrapNullable(typeof(T));
+            if (target.IsEnum)
+                return (T)Enum.ToObject(target, Convert.ToInt64(value, CultureInfo.InvariantCulture));
+            return (T)ConvertKeyValue(value, target);
+        }
+
         public static T ReadScalar<T>(DbDataReader r, int ord)
         {
             if (r.IsDBNull(ord))
@@ -258,7 +273,7 @@ namespace BoltMySql.Mapping
             else if (target == typeof(DateOnly)) result = ReadDateOnly(r, ord);
 #endif
             else if (target == typeof(byte[])) result = ReadBytes(r, ord);
-            else if (target.IsEnum) result = Enum.ToObject(target, ReadInt32(r, ord));
+            else if (target.IsEnum) result = Enum.ToObject(target, ReadInt64(r, ord));
             else result = Convert.ChangeType(r.GetValue(ord), target, CultureInfo.InvariantCulture);
 
             return (T)result;
