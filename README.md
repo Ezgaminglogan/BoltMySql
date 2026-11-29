@@ -15,9 +15,26 @@ A fast, zero-ceremony, anti-SQL-injection MySQL & MariaDB micro-ORM for **all .N
 - **1-line setup** — `var db = new BoltDb(connectionString);` — no `DbContext`, no `OnModelCreating`, no `ServerVersion.AutoDetect`.
 - **Zero raw SQL for daily work** — clean async functions for CRUD, paging, aggregates, partial updates (`PatchAsync`), and transactions.
 - **Anti-SQL-injection by design** — identifiers come strictly from compiled C# metadata validated against `^[A-Za-z_][A-Za-z0-9_]*$`; every value is bound as `@p0`, `@p1`; `LIKE` wildcards are escaped; unsupported lambda nodes fail closed with `NotSupportedException`.
-- **Fast** — stateless, zero change tracker, built directly on `MySqlConnector` with expression-compiled row mappers and getters (no reflection in hot loops).
+- **Fast** — within 8% of hand-written MySqlConnector code, close to Dapper, and faster than EF Core + Pomelo on every measured workload ([benchmarks below](#performance)).
 - **Additive-only auto-tables** — `EnsureTableAsync<T>()` creates missing tables, columns, and indexes without ever dropping data.
 - **MariaDB 10.4+ & MySQL 8.x safe** — `utf8mb4` by default, `LAST_INSERT_ID()`, and no aliased single-table `DELETE`.
+
+---
+
+## Performance
+
+Time relative to hand-written MySqlConnector code (**1.00 = raw speed, lower is better**). Same queries, same data, same MariaDB 10.11 server for every library:
+
+| Workload | Dapper | EF Core + Pomelo | **BoltMySql** |
+|---|---|---|---|
+| Find one row by id | 1.04 | 1.32 | **1.04** |
+| List of 100 rows | 1.01 | 1.19 | **1.05** |
+| Insert one row | 1.00 | 1.18 | **0.99** |
+| Join of 200 rows into a DTO | 1.02 | 1.18 | **1.08** |
+
+Memory allocated per call: BoltMySql uses 1.13–1.31× the raw baseline, against 1.92–2.99× for EF Core + Pomelo.
+
+<sub>BenchmarkDotNet 0.15.8, .NET 10, GitHub Actions `ubuntu-latest` (AMD EPYC 7763), Dapper 2.1.100, Pomelo 9.0.0 with `AsNoTracking` and a pooled context factory. Measured with v0.2.1 (typed row reads and cached projections). Absolute times depend on the machine and network, so compare the ratios. Code: [`benchmarks/BoltMySql.Benchmarks`](https://github.com/Ezgaminglogan/BoltMySql/tree/main/benchmarks/BoltMySql.Benchmarks). Rerun it yourself with **Actions → Benchmarks → Run workflow** ([how to run locally](https://github.com/Ezgaminglogan/BoltMySql/blob/main/docs/raw-sql-to-boltmysql.md#measure-it-yourself)).</sub>
 
 ---
 
