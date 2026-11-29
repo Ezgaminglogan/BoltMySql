@@ -2,6 +2,14 @@
 
 All notable changes to **BoltMySql** are documented in this file.
 
+## [Unreleased]
+
+### Changed
+- Faster row reading: entity and projection mapping now uses typed getters (`GetInt64`, `GetString`, `GetDecimal`, ...) when the column type matches, instead of boxing every value through `GetValue` + `Convert`. Mismatched types (e.g. `SUM()` results) still convert as before.
+
+### Added
+- `benchmarks/BoltMySql.Benchmarks`: BenchmarkDotNet comparison of raw MySqlConnector, Dapper, EF Core + Pomelo and BoltMySql, plus a manual **Benchmarks** GitHub Actions workflow on MariaDB 10.11.
+
 ## [0.2.0] - 2026-11-28
 
 > **Breaking:** custom `IBoltSession` implementations must add `UpsertAsync<T>`. `x.Col != value` on nullable columns now matches NULL rows, paging without `orderBy` now sorts by the key, and `long`-backed enums map to `BIGINT`.

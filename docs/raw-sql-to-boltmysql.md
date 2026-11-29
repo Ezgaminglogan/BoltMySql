@@ -158,4 +158,13 @@ Values still go in as parameters (`@active`). Never build the SQL string from us
 4. **Page big lists.** `.Page(n, size)` uses `LIMIT`/`OFFSET`. For very deep pages, filter by the last seen key instead (`.Where(x => x.Id > lastId).OrderBy(x => x.Id).Page(1, size)`).
 5. **Wrap related writes in one transaction.** That uses one connection instead of one per statement, and the writes become all-or-nothing.
 
-**Not measured yet:** there's no published benchmark comparing BoltMySql with Dapper, EF Core or Pomelo. The Phase 2 source generator and a BenchmarkDotNet comparison are on the [roadmap](../BLUEPRINT.md).
+### Measure it yourself
+
+[`benchmarks/BoltMySql.Benchmarks`](../benchmarks/BoltMySql.Benchmarks) runs the same four workloads (find by id, 100-row list, 200-row join into a DTO, single insert) through raw MySqlConnector (the baseline), Dapper, EF Core + Pomelo (`AsNoTracking`, pooled context factory) and BoltMySql, against one database.
+
+```powershell
+$env:BOLTMYSQL_BENCH_DB = "Server=localhost;User=root;Password=...;"   # an isolated server: a boltmysql_bench_* database is created and dropped
+dotnet run -c Release --project benchmarks/BoltMySql.Benchmarks -- --filter "*"
+```
+
+Or run **Actions → Benchmarks → Run workflow** on GitHub, which uses the same MariaDB 10.11 as CI and writes the results table into the run summary. Numbers depend on the machine and network, so compare the ratios against the raw baseline, not the absolute times.

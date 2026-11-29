@@ -178,25 +178,51 @@ namespace BoltMySql.Mapping
 
     internal static class DataReaderHelpers
     {
-        public static int ReadInt32(DbDataReader r, int ord) => Convert.ToInt32(r.GetValue(ord), CultureInfo.InvariantCulture);
-        public static long ReadInt64(DbDataReader r, int ord) => Convert.ToInt64(r.GetValue(ord), CultureInfo.InvariantCulture);
-        public static short ReadInt16(DbDataReader r, int ord) => Convert.ToInt16(r.GetValue(ord), CultureInfo.InvariantCulture);
-        public static byte ReadByte(DbDataReader r, int ord) => Convert.ToByte(r.GetValue(ord), CultureInfo.InvariantCulture);
+        // Each reader uses the typed getter when the server column already has the CLR type (no boxing),
+        // and falls back to GetValue + Convert for anything else (SUM/CAST results, raw SQL, other servers).
+
+        public static int ReadInt32(DbDataReader r, int ord) =>
+            r.GetFieldType(ord) == typeof(int) ? r.GetInt32(ord) : Convert.ToInt32(r.GetValue(ord), CultureInfo.InvariantCulture);
+
+        public static long ReadInt64(DbDataReader r, int ord)
+        {
+            var t = r.GetFieldType(ord);
+            if (t == typeof(long)) return r.GetInt64(ord);
+            if (t == typeof(int)) return r.GetInt32(ord); // INT columns behind long properties and enums
+            return Convert.ToInt64(r.GetValue(ord), CultureInfo.InvariantCulture);
+        }
+
+        public static short ReadInt16(DbDataReader r, int ord) =>
+            r.GetFieldType(ord) == typeof(short) ? r.GetInt16(ord) : Convert.ToInt16(r.GetValue(ord), CultureInfo.InvariantCulture);
+
+        public static byte ReadByte(DbDataReader r, int ord) =>
+            r.GetFieldType(ord) == typeof(byte) ? r.GetByte(ord) : Convert.ToByte(r.GetValue(ord), CultureInfo.InvariantCulture);
 
         public static bool ReadBool(DbDataReader r, int ord)
         {
+            if (r.GetFieldType(ord) == typeof(bool)) return r.GetBoolean(ord);
             var v = r.GetValue(ord);
             if (v is bool b) return b;
             return Convert.ToInt64(v, CultureInfo.InvariantCulture) != 0;
         }
 
-        public static decimal ReadDecimal(DbDataReader r, int ord) => Convert.ToDecimal(r.GetValue(ord), CultureInfo.InvariantCulture);
-        public static double ReadDouble(DbDataReader r, int ord) => Convert.ToDouble(r.GetValue(ord), CultureInfo.InvariantCulture);
-        public static float ReadFloat(DbDataReader r, int ord) => Convert.ToSingle(r.GetValue(ord), CultureInfo.InvariantCulture);
-        public static string ReadString(DbDataReader r, int ord) => Convert.ToString(r.GetValue(ord), CultureInfo.InvariantCulture) ?? string.Empty;
+        public static decimal ReadDecimal(DbDataReader r, int ord) =>
+            r.GetFieldType(ord) == typeof(decimal) ? r.GetDecimal(ord) : Convert.ToDecimal(r.GetValue(ord), CultureInfo.InvariantCulture);
+
+        public static double ReadDouble(DbDataReader r, int ord) =>
+            r.GetFieldType(ord) == typeof(double) ? r.GetDouble(ord) : Convert.ToDouble(r.GetValue(ord), CultureInfo.InvariantCulture);
+
+        public static float ReadFloat(DbDataReader r, int ord) =>
+            r.GetFieldType(ord) == typeof(float) ? r.GetFloat(ord) : Convert.ToSingle(r.GetValue(ord), CultureInfo.InvariantCulture);
+
+        public static string ReadString(DbDataReader r, int ord) =>
+            r.GetFieldType(ord) == typeof(string)
+                ? r.GetString(ord)
+                : Convert.ToString(r.GetValue(ord), CultureInfo.InvariantCulture) ?? string.Empty;
 
         public static Guid ReadGuid(DbDataReader r, int ord)
         {
+            if (r.GetFieldType(ord) == typeof(Guid)) return r.GetGuid(ord);
             var v = r.GetValue(ord);
             if (v is Guid g) return g;
             return Guid.Parse(v.ToString()!);
@@ -204,6 +230,7 @@ namespace BoltMySql.Mapping
 
         public static DateTime ReadDateTime(DbDataReader r, int ord)
         {
+            if (r.GetFieldType(ord) == typeof(DateTime)) return r.GetDateTime(ord);
             var v = r.GetValue(ord);
             if (v is DateTime dt) return dt;
             return Convert.ToDateTime(v, CultureInfo.InvariantCulture);
@@ -211,6 +238,8 @@ namespace BoltMySql.Mapping
 
         public static DateTimeOffset ReadDateTimeOffset(DbDataReader r, int ord)
         {
+            if (r.GetFieldType(ord) == typeof(DateTime))
+                return new DateTimeOffset(DateTime.SpecifyKind(r.GetDateTime(ord), DateTimeKind.Utc));
             var v = r.GetValue(ord);
             if (v is DateTimeOffset dto) return dto;
             var dt = v is DateTime d ? d : Convert.ToDateTime(v, CultureInfo.InvariantCulture);

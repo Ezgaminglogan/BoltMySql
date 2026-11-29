@@ -2,6 +2,9 @@
   <Folder Name="/src/">
     <Project Path="src/BoltMySql/BoltMySql.csproj" />
   </Folder>
+  <Folder Name="/benchmarks/">
+    <Project Path="benchmarks/BoltMySql.Benchmarks/BoltMySql.Benchmarks.csproj" />
+  </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/BoltMySql.Tests/BoltMySql.Tests.csproj" />
   </Folder>
