@@ -113,6 +113,54 @@ namespace BoltMySql.Sql
             if (selector == null)
                 throw new ArgumentNullException(nameof(selector));
 
+            // Compiling the materializer costs ~1 ms, so reuse it for the same projection shape.
+            // Projections that capture variables are not cached: their text is identical while the captured value changes.
+            var key = HasCapturedValues(selector) ? null : ProjectionKey(typeof(TResult), selector, maps, qualify);
+            if (key != null && ProjectionCache.TryGetValue(key, out var cached))
+                return ((string, Func<DbDataReader, TResult>))cached;
+
+            var built = CompileProjection<TResult>(selector, maps, qualify);
+            if (key != null)
+                ProjectionCache.TryAdd(key, built);
+            return built;
+        }
+
+        // shortcut: unbounded, keyed by projection text; fine because shapes come from source code, not user input
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, object> ProjectionCache =
+            new System.Collections.Concurrent.ConcurrentDictionary<string, object>(StringComparer.Ordinal);
+
+        private static string ProjectionKey(Type result, LambdaExpression selector, IReadOnlyList<EntityMap> maps, bool qualify)
+        {
+            var sb = new StringBuilder(result.AssemblyQualifiedName).Append('|').Append(qualify ? 'Q' : 'U');
+            foreach (var map in maps)
+                sb.Append('|').Append(map.EntityType.AssemblyQualifiedName);
+            return sb.Append('|').Append(selector).ToString();
+        }
+
+        /// <summary>True when the lambda reads a captured variable (closure object), whose value can differ per call.</summary>
+        private static bool HasCapturedValues(LambdaExpression selector)
+        {
+            var finder = new CapturedValueFinder();
+            finder.Visit(selector.Body);
+            return finder.Found;
+        }
+
+        private sealed class CapturedValueFinder : ExpressionVisitor
+        {
+            public bool Found { get; private set; }
+
+            protected override Expression VisitConstant(ConstantExpression node)
+            {
+                var v = node.Value;
+                if (v != null && !(v is string) && !v.GetType().IsPrimitive && !v.GetType().IsEnum && !(v is decimal))
+                    Found = true;
+                return node;
+            }
+        }
+
+        private static (string SelectSql, Func<DbDataReader, TResult> Map) CompileProjection<TResult>(
+            LambdaExpression selector, IReadOnlyList<EntityMap> maps, bool qualify)
+        {
             var translator = new WhereTranslator(selector, maps, qualify, new List<SqlParam>(), 0);
             var rewriter = new ProjectionRewriter(translator);
             var body = rewriter.Visit(selector.Body);
@@ -123,7 +171,6 @@ namespace BoltMySql.Sql
             if (body.Type != typeof(TResult))
                 body = Expression.Convert(body, typeof(TResult));
 
-            // shortcut: compiles the materializer per Select() call; cache by expression shape if it shows up in profiles
             var map = Expression.Lambda<Func<DbDataReader, TResult>>(body, rewriter.Reader).Compile();
             return (string.Join(", ", rewriter.Columns), map);
         }

@@ -6,6 +6,7 @@ All notable changes to **BoltMySql** are documented in this file.
 
 ### Changed
 - Faster row reading: entity and projection mapping now uses typed getters (`GetInt64`, `GetString`, `GetDecimal`, ...) when the column type matches, instead of boxing every value through `GetValue` + `Convert`. Mismatched types (e.g. `SUM()` results) still convert as before.
+- `Select` / join projections reuse their compiled row reader for the same projection shape instead of compiling one per call (~1 ms saved per query; joins were 2.4× slower than raw SQL). Projections that capture variables are still compiled per call so they never return stale values.
 
 ### Added
 - `benchmarks/BoltMySql.Benchmarks`: BenchmarkDotNet comparison of raw MySqlConnector, Dapper, EF Core + Pomelo and BoltMySql, plus a manual **Benchmarks** GitHub Actions workflow on MariaDB 10.11.
