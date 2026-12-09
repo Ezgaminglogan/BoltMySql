@@ -8,6 +8,7 @@ internal sealed class CountingReader : DbDataReader
 {
     private readonly DbDataReader _inner;
     public int GetValueCalls { get; private set; }
+    public int GetFieldTypeCalls { get; private set; }
 
     public CountingReader(DbDataReader inner) => _inner = inner;
 
@@ -34,7 +35,11 @@ internal sealed class CountingReader : DbDataReader
     public override decimal GetDecimal(int ordinal) => _inner.GetDecimal(ordinal);
     public override double GetDouble(int ordinal) => _inner.GetDouble(ordinal);
     public override IEnumerator GetEnumerator() => _inner.GetEnumerator();
-    public override Type GetFieldType(int ordinal) => _inner.GetFieldType(ordinal);
+    public override Type GetFieldType(int ordinal)
+    {
+        GetFieldTypeCalls++;
+        return _inner.GetFieldType(ordinal);
+    }
     public override float GetFloat(int ordinal) => _inner.GetFloat(ordinal);
     public override Guid GetGuid(int ordinal) => _inner.GetGuid(ordinal);
     public override short GetInt16(int ordinal) => _inner.GetInt16(ordinal);

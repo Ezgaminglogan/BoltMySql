@@ -97,6 +97,7 @@ public class MySqlIntegrationTests : IClassFixture<IsolatedMySqlFixture>
         client.Balance = 25m;
         Assert.Equal(id, await db.UpsertAsync(client)); // updates the same row, returns its id
         Assert.Equal(25m, (await db.FindAsync<Client>(id))!.Balance);
+        Assert.Equal(id, await db.UpsertAsync(client)); // no column changes: the id must still come back
 
         await db.InsertManyAsync(new[]
         {

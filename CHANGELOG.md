@@ -2,6 +2,14 @@
 
 All notable changes to **BoltMySql** are documented in this file.
 
+## [0.2.2] - 2026-12-09
+
+### Changed
+- Inserts and upserts with `[AutoIncrement]` keys read the new id from the server's OK packet (`MySqlCommand.LastInsertedId`) instead of sending a second `SELECT LAST_INSERT_ID()` statement.
+- `FindAsync`, `FirstOrDefaultAsync` and `GetAsync` use the known column order of their own SELECT instead of matching columns by name on every query (`RawQueryAsync` still matches by name).
+- Row mapping checks column types once per result set and then calls typed getters directly, instead of checking the type of every cell. Results whose types differ (e.g. `SUM()` into an `int` property) still use the converting reader.
+- Less memory per call: FindById 10.2 → 8.3 KB, Insert 8.3 → 7.3 KB, List100 34.8 → 32.9 KB (BenchmarkDotNet, MariaDB 10.11).
+
 ## [0.2.1] - 2026-11-29
 
 ### Changed

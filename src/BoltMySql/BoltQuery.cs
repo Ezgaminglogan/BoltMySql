@@ -148,7 +148,7 @@ namespace BoltMySql
             return this;
         }
 
-        private static T ReadEntity(DbDataReader reader) => CompiledMapper<T>.Reader(reader, CompiledMapper<T>.SelectOrdinals);
+        private static Func<DbDataReader, T> ReadEntity => CompiledMapper<T>.RowMapper(CompiledMapper<T>.SelectOrdinals);
 
         // ---- fallback for custom IBoltSession implementations (no ISqlRunner) ----
 

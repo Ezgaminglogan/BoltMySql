@@ -79,4 +79,45 @@ public class TypedReadTests
         Assert.Equal(4, c.CenterId);
         Assert.True(c.IsActive);
     }
+    [Fact]
+    public void RowMapper_ChecksColumnTypesOncePerResult_NotPerCell()
+    {
+        var t = new DataTable();
+        t.Columns.Add("Id", typeof(long));
+        t.Columns.Add("FullName", typeof(string));
+        t.Columns.Add("Phone", typeof(string));
+        t.Columns.Add("Balance", typeof(decimal));
+        t.Columns.Add("CenterId", typeof(int));
+        t.Columns.Add("IsActive", typeof(bool));
+        t.Columns.Add("CreatedAtUtc", typeof(DateTime));
+        for (var i = 1; i <= 50; i++)
+            t.Rows.Add((long)i, "N" + i, DBNull.Value, 1m, i, true, DateTime.Today);
+
+        var reader = new CountingReader(t.CreateDataReader());
+        var map = CompiledMapper<Client>.RowMapper(CompiledMapper<Client>.SelectOrdinals);
+        var rows = new List<Client>();
+        while (reader.Read())
+            rows.Add(map(reader));
+
+        Assert.Equal(50, rows.Count);
+        Assert.Equal((50L, "N50", 50), (rows[49].Id, rows[49].FullName, rows[49].CenterId));
+        Assert.Equal(0, reader.GetValueCalls);
+        Assert.True(reader.GetFieldTypeCalls <= t.Columns.Count, $"GetFieldType called {reader.GetFieldTypeCalls} times");
+    }
+
+    [Fact]
+    public void RowMapper_FallsBackToConvert_WhenServerTypeDiffers()
+    {
+        var t = new DataTable();
+        t.Columns.Add("Id", typeof(decimal));
+        t.Columns.Add("CenterId", typeof(long));
+        t.Columns.Add("IsActive", typeof(sbyte));
+        t.Rows.Add(9m, 4L, (sbyte)1);
+
+        var reader = new CountingReader(t.CreateDataReader());
+        Assert.True(reader.Read());
+        var c = CompiledMapper<Client>.RowMapper(CompiledMapper<Client>.ResolveOrdinals(reader))(reader);
+
+        Assert.Equal((9L, 4, true), (c.Id, c.CenterId, c.IsActive));
+    }
 }

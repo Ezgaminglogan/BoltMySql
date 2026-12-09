@@ -65,7 +65,7 @@ namespace BoltMySql.Sql
                 var keys = DistinctKeys(parents, parentKeyOf);
                 if (keys.Count > 0)
                 {
-                    var children = await runner.QueryAsync(SqlBuilder.BuildSelectWhereIn(childMap, fk, keys), ReadEntity<TChild>, ct).ConfigureAwait(false);
+                    var children = await runner.QueryAsync(SqlBuilder.BuildSelectWhereIn(childMap, fk, keys), CompiledMapper<TChild>.RowMapper(CompiledMapper<TChild>.SelectOrdinals), ct).ConfigureAwait(false);
                     foreach (var child in children)
                     {
                         var k = NormalizeKey(fkOf(child));
@@ -101,7 +101,7 @@ namespace BoltMySql.Sql
                 var keys = DistinctKeys(owners, fkOf);
                 if (keys.Count > 0)
                 {
-                    var refs = await runner.QueryAsync(SqlBuilder.BuildSelectWhereIn(refMap, refKey, keys), ReadEntity<TRef>, ct).ConfigureAwait(false);
+                    var refs = await runner.QueryAsync(SqlBuilder.BuildSelectWhereIn(refMap, refKey, keys), CompiledMapper<TRef>.RowMapper(CompiledMapper<TRef>.SelectOrdinals), ct).ConfigureAwait(false);
                     foreach (var r in refs)
                     {
                         var k = NormalizeKey(refKeyOf(r));
@@ -172,7 +172,6 @@ namespace BoltMySql.Sql
             return value;
         }
 
-        private static TRow ReadEntity<TRow>(DbDataReader reader) => CompiledMapper<TRow>.Reader(reader, CompiledMapper<TRow>.SelectOrdinals);
 
         private static Action<T, object?> BuildSetter<T>(PropertyInfo prop)
         {

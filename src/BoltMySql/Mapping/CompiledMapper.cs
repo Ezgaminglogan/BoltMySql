@@ -9,12 +9,39 @@ namespace BoltMySql.Mapping
     internal static class CompiledMapper<T>
     {
         public static readonly EntityMap Map = EntityMap.For<T>();
-        public static readonly Func<DbDataReader, int[], T> Reader = BuildReader();
+        /// <summary>Works for any column types: checks each cell's type and converts when it differs.</summary>
+        public static readonly Func<DbDataReader, int[], T> Reader = BuildReader(fast: false);
+
+        /// <summary>Calls typed getters directly; only valid when <see cref="Choose"/> confirmed the column types.</summary>
+        private static readonly Func<DbDataReader, int[], T> FastReader = BuildReader(fast: true);
+
+        // Per column: the reader field type the fast path needs, or null when that column always goes through a helper.
+        private static readonly Type?[] FastTypes = System.Linq.Enumerable.ToArray(
+            System.Linq.Enumerable.Select(Map.Columns, c => DirectGetter(c.UnderlyingType) != null ? c.UnderlyingType : null));
         public static readonly Func<T, object?>[] RawGetters = BuildGetters();
         public static readonly Action<T, object>? KeySetter = BuildKeySetter();
 
         /// <summary>Ordinals for SQL that selects <see cref="EntityMap.SelectColumnsSql"/> (columns in map order).</summary>
         public static readonly int[] SelectOrdinals = System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Range(0, Map.Columns.Count));
+
+        /// <summary>Checks the result's column types once and returns the typed reader when they all match.</summary>
+        public static Func<DbDataReader, int[], T> Choose(DbDataReader reader, int[] ordinals)
+        {
+            for (var i = 0; i < FastTypes.Length; i++)
+            {
+                var ord = ordinals[i];
+                if (ord >= 0 && FastTypes[i] != null && reader.GetFieldType(ord) != FastTypes[i])
+                    return Reader;
+            }
+            return FastReader;
+        }
+
+        /// <summary>Per-row mapper for one result set; picks the reader on the first row and reuses it.</summary>
+        public static Func<DbDataReader, T> RowMapper(int[] ordinals)
+        {
+            Func<DbDataReader, int[], T>? chosen = null;
+            return r => (chosen ??= Choose(r, ordinals))(r, ordinals);
+        }
 
         public static int[] ResolveOrdinals(DbDataReader reader)
         {
@@ -36,7 +63,7 @@ namespace BoltMySql.Mapping
             return ordinals;
         }
 
-        private static Func<DbDataReader, int[], T> BuildReader()
+        private static Func<DbDataReader, int[], T> BuildReader(bool fast)
         {
             var readerParam = Expression.Parameter(typeof(DbDataReader), "reader");
             var ordinalsParam = Expression.Parameter(typeof(int[]), "ordinals");
@@ -62,7 +89,10 @@ namespace BoltMySql.Mapping
                     ordVar,
                     Expression.ArrayIndex(ordinalsParam, Expression.Constant(col.OrdinalIndex)));
 
-                var readExpr = BuildColumnReadExpression(readerParam, ordVar, col.PropertyType, col.UnderlyingType);
+                var direct = fast ? DirectGetter(col.UnderlyingType) : null;
+                var readExpr = direct != null
+                    ? ConvertTo(Expression.Call(readerParam, direct, ordVar), col.PropertyType)
+                    : BuildColumnReadExpression(readerParam, ordVar, col.PropertyType, col.UnderlyingType);
                 var setProp = Expression.Assign(Expression.Property(entityVar, col.Property), readExpr);
 
                 var condition = Expression.AndAlso(
@@ -131,6 +161,28 @@ namespace BoltMySql.Mapping
                 return Expression.Convert(readValue, propertyType);
 
             return readValue;
+        }
+
+        private static Expression ConvertTo(Expression value, Type type) =>
+            value.Type == type ? value : Expression.Convert(value, type);
+
+        /// <summary>The DbDataReader typed getter for <paramref name="t"/>, or null when the column needs a helper (enums, byte[], dates with offsets).</summary>
+        private static MethodInfo? DirectGetter(Type t)
+        {
+            string? name =
+                t == typeof(int) ? nameof(DbDataReader.GetInt32) :
+                t == typeof(long) ? nameof(DbDataReader.GetInt64) :
+                t == typeof(short) ? nameof(DbDataReader.GetInt16) :
+                t == typeof(byte) ? nameof(DbDataReader.GetByte) :
+                t == typeof(bool) ? nameof(DbDataReader.GetBoolean) :
+                t == typeof(decimal) ? nameof(DbDataReader.GetDecimal) :
+                t == typeof(double) ? nameof(DbDataReader.GetDouble) :
+                t == typeof(float) ? nameof(DbDataReader.GetFloat) :
+                t == typeof(string) ? nameof(DbDataReader.GetString) :
+                t == typeof(Guid) ? nameof(DbDataReader.GetGuid) :
+                t == typeof(DateTime) ? nameof(DbDataReader.GetDateTime) :
+                null;
+            return name == null ? null : typeof(DbDataReader).GetMethod(name, new[] { typeof(int) });
         }
 
         private static Expression CallHelper(string methodName, ParameterExpression readerParam, ParameterExpression ordVar)

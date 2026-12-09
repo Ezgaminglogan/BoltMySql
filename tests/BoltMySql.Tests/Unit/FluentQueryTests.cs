@@ -211,12 +211,12 @@ public class FluentQueryTests
         var existing = SqlBuilder.BuildUpsert(new MigrationV1 { Id = 5, Name = "A" }, out var autoInc);
         Assert.True(autoInc);
         Assert.Equal(
-            "INSERT INTO `migration_demo` (`Id`, `Name`) VALUES (@p0, @p1) ON DUPLICATE KEY UPDATE `Id` = LAST_INSERT_ID(`Id`), `Name` = VALUES(`Name`); SELECT LAST_INSERT_ID();",
+            "INSERT INTO `migration_demo` (`Id`, `Name`) VALUES (@p0, @p1) ON DUPLICATE KEY UPDATE `Id` = LAST_INSERT_ID(`Id`), `Name` = VALUES(`Name`)",
             existing.Sql);
 
         var fresh = SqlBuilder.BuildUpsert(new MigrationV1 { Name = "B" }, out _);
         Assert.Equal(
-            "INSERT INTO `migration_demo` (`Name`) VALUES (@p0) ON DUPLICATE KEY UPDATE `Id` = LAST_INSERT_ID(`Id`), `Name` = VALUES(`Name`); SELECT LAST_INSERT_ID();",
+            "INSERT INTO `migration_demo` (`Name`) VALUES (@p0) ON DUPLICATE KEY UPDATE `Id` = LAST_INSERT_ID(`Id`), `Name` = VALUES(`Name`)",
             fresh.Sql);
     }
 

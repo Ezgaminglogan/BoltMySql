@@ -10,7 +10,7 @@
 
     <!-- NuGet Package Metadata -->
     <PackageId>BoltMySql</PackageId>
-    <Version>0.2.1</Version>
+    <Version>0.2.2</Version>
     <Authors>Logan (Ezgaminglogan)</Authors>
     <Description>Fast, zero-ceremony, anti-SQL-injection MySQL &amp; MariaDB micro-ORM for .NET Framework 4.6.2+ (netstandard2.0) and .NET 6/8/9/10 built directly on MySqlConnector.</Description>
     <PackageTags>mysql;mariadb;orm;micro-orm;mysqlconnector;dotnet;netstandard;sql</PackageTags>

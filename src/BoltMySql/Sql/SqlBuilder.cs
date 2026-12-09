@@ -150,12 +150,8 @@ namespace BoltMySql.Sql
 
             hasAutoIncrementKey = map.KeyColumn != null && map.KeyColumn.IsAutoIncrement;
             var parameters = new List<SqlParam>(map.InsertColumns.Count);
-            var sb = AppendInsert(entity, map, map.InsertColumns, parameters);
-
-            if (hasAutoIncrementKey)
-                sb.Append("; SELECT LAST_INSERT_ID();");
-
-            return new SqlFragment(sb.ToString(), parameters);
+            // The new id comes back in the OK packet (MySqlCommand.LastInsertedId): no extra SELECT round of parsing.
+            return new SqlFragment(AppendInsert(entity, map, map.InsertColumns, parameters).ToString(), parameters);
         }
 
         /// <summary>
@@ -181,7 +177,7 @@ namespace BoltMySql.Sql
             var sb = AppendInsert(entity, map, cols, parameters);
 
             var assignments = new List<string>(map.UpdateColumns.Count + 1);
-            if (hasAutoIncrementKey) // makes LAST_INSERT_ID() return the existing row's id on update
+            if (hasAutoIncrementKey) // puts the existing row's id into the OK packet's last-insert-id on update
                 assignments.Add($"{key.QuotedColumn} = LAST_INSERT_ID({key.QuotedColumn})");
             foreach (var col in map.UpdateColumns)
                 assignments.Add($"{col.QuotedColumn} = VALUES({col.QuotedColumn})");
@@ -189,8 +185,6 @@ namespace BoltMySql.Sql
                 assignments.Add($"{key.QuotedColumn} = {key.QuotedColumn}");
 
             sb.Append(" ON DUPLICATE KEY UPDATE ").Append(string.Join(", ", assignments));
-            if (hasAutoIncrementKey)
-                sb.Append("; SELECT LAST_INSERT_ID();");
 
             return new SqlFragment(sb.ToString(), parameters);
         }

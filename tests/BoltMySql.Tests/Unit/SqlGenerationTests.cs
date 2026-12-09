@@ -7,7 +7,7 @@ namespace BoltMySql.Tests.Unit;
 public class SqlGenerationTests
 {
     [Fact]
-    public void BuildInsert_OmitsAutoIncrementKeyAndAppendsLastInsertId()
+    public void BuildInsert_OmitsAutoIncrementKey_IdComesFromOkPacket()
     {
         var client = new Client { FullName = "Juan", Phone = "0917", Balance = 500m, CenterId = 2 };
         var frag = SqlBuilder.BuildInsert(client, out var hasAutoInc);
@@ -15,7 +15,7 @@ public class SqlGenerationTests
         Assert.True(hasAutoInc);
         Assert.StartsWith("INSERT INTO `clients` (", frag.Sql);
         Assert.DoesNotContain("`Id`", frag.Sql);
-        Assert.EndsWith("; SELECT LAST_INSERT_ID();", frag.Sql);
+        Assert.EndsWith(")", frag.Sql); // id is read from the OK packet (LastInsertedId), no extra SELECT
         Assert.Equal(6, frag.Parameters.Count);
     }
 

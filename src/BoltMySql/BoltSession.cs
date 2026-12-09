@@ -103,16 +103,17 @@ namespace BoltMySql
 
         private async Task<long> ExecuteInsertAsync<T>(T entity, SqlFragment fragment, bool hasAutoInc, CancellationToken ct)
         {
-            if (hasAutoInc)
-            {
-                var scalar = await ExecuteScalarInternalAsync(fragment.Sql, fragment.Parameters, ct).ConfigureAwait(false);
-                var id = Convert.ToInt64(scalar, CultureInfo.InvariantCulture);
-                CompiledMapper<T>.KeySetter?.Invoke(entity, id);
-                return id;
-            }
+            using var cmd = CreateCommand(fragment.Sql, fragment.Parameters);
+            var sw = StartTimer();
+            var affected = await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+            LogIfNeeded(fragment.Sql, sw);
 
-            var affected = await ExecuteNonQueryInternalAsync(fragment.Sql, fragment.Parameters, ct).ConfigureAwait(false);
-            return affected;
+            if (!hasAutoInc)
+                return affected;
+
+            var id = cmd.LastInsertedId;
+            CompiledMapper<T>.KeySetter?.Invoke(entity, id);
+            return id;
         }
 
         public async Task<int> InsertManyAsync<T>(IEnumerable<T> entities, CancellationToken ct = default)
@@ -147,13 +148,13 @@ namespace BoltMySql
         public async Task<T?> FindAsync<T>(object id, CancellationToken ct = default)
         {
             var frag = SqlBuilder.BuildFind<T>(id);
-            return await QueryFirstOrDefaultInternalAsync<T>(frag.Sql, frag.Parameters, ct).ConfigureAwait(false);
+            return await QueryFirstOrDefaultInternalAsync<T>(frag.Sql, frag.Parameters, CompiledMapper<T>.SelectOrdinals, ct).ConfigureAwait(false);
         }
 
         public async Task<T?> FirstOrDefaultAsync<T>(Expression<Func<T, bool>> where, CancellationToken ct = default)
         {
             var frag = SqlBuilder.BuildFirstOrDefault(where);
-            return await QueryFirstOrDefaultInternalAsync<T>(frag.Sql, frag.Parameters, ct).ConfigureAwait(false);
+            return await QueryFirstOrDefaultInternalAsync<T>(frag.Sql, frag.Parameters, CompiledMapper<T>.SelectOrdinals, ct).ConfigureAwait(false);
         }
 
         public async Task<List<T>> GetAsync<T>(
@@ -165,7 +166,7 @@ namespace BoltMySql
             CancellationToken ct = default)
         {
             var frag = SqlBuilder.BuildSelect(where, orderBy, descending, page, pageSize);
-            return await QueryListInternalAsync<T>(frag.Sql, frag.Parameters, ct).ConfigureAwait(false);
+            return await QueryListInternalAsync<T>(frag.Sql, frag.Parameters, CompiledMapper<T>.SelectOrdinals, ct).ConfigureAwait(false);
         }
 
         public async Task<PagedResult<T>> GetPageAsync<T>(
@@ -254,7 +255,7 @@ namespace BoltMySql
             if (TypeMap.IsScalarType(typeof(T)))
                 return await QueryScalarListInternalAsync<T>(sql, paramList, ct).ConfigureAwait(false);
 
-            return await QueryListInternalAsync<T>(sql, paramList, ct).ConfigureAwait(false);
+            return await QueryListInternalAsync<T>(sql, paramList, null, ct).ConfigureAwait(false);
         }
 
         public async Task<int> RawExecuteAsync(string sql, object? parameters = null, CancellationToken ct = default)
@@ -329,7 +330,8 @@ namespace BoltMySql
             return result;
         }
 
-        private async Task<T?> QueryFirstOrDefaultInternalAsync<T>(string sql, IReadOnlyList<SqlParam> parameters, CancellationToken ct)
+        // ordinals: null for caller-written SQL (match columns by name); SelectOrdinals for SQL built from the entity map.
+        private async Task<T?> QueryFirstOrDefaultInternalAsync<T>(string sql, IReadOnlyList<SqlParam> parameters, int[]? ordinals, CancellationToken ct)
         {
             using var cmd = CreateCommand(sql, parameters);
             var sw = StartTimer();
@@ -337,14 +339,14 @@ namespace BoltMySql
             T? item = default;
             if (await reader.ReadAsync(ct).ConfigureAwait(false))
             {
-                var ordinals = CompiledMapper<T>.ResolveOrdinals(reader);
-                item = CompiledMapper<T>.Reader(reader, ordinals);
+                ordinals ??= CompiledMapper<T>.ResolveOrdinals(reader);
+                item = CompiledMapper<T>.Choose(reader, ordinals)(reader, ordinals);
             }
             LogIfNeeded(sql, sw);
             return item;
         }
 
-        private async Task<List<T>> QueryListInternalAsync<T>(string sql, IReadOnlyList<SqlParam> parameters, CancellationToken ct)
+        private async Task<List<T>> QueryListInternalAsync<T>(string sql, IReadOnlyList<SqlParam> parameters, int[]? ordinals, CancellationToken ct)
         {
             using var cmd = CreateCommand(sql, parameters);
             var sw = StartTimer();
@@ -352,8 +354,8 @@ namespace BoltMySql
             using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
             if (await reader.ReadAsync(ct).ConfigureAwait(false))
             {
-                var ordinals = CompiledMapper<T>.ResolveOrdinals(reader);
-                var mapper = CompiledMapper<T>.Reader;
+                ordinals ??= CompiledMapper<T>.ResolveOrdinals(reader);
+                var mapper = CompiledMapper<T>.Choose(reader, ordinals);
                 do
                 {
                     list.Add(mapper(reader, ordinals));
